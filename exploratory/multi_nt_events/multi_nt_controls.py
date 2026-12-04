@@ -136,7 +136,8 @@ def main():
         w = csv.DictWriter(fh, fieldnames=list(prow[0]), delimiter="\t")
         w.writeheader(); w.writerows(prow)
     if a.detail:
-        top = [r["pair"] for r in prow if r["top_clade"] == a.detail][:5]
+        within = Counter(k for k, *_ in detail_events)
+        top = [k for k, _ in within.most_common(5)]
         sel = {n: (k, lv, c, aa) for k, n, lv, c, aa in detail_events if k in top}
         near = defaultdict(lambda: [0, 0, 0])         # key -> [events with a neighbour, events, nodes with leaves>1]
         sizes = defaultdict(list)

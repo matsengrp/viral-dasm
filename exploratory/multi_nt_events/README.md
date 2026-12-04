@@ -320,17 +320,28 @@ In the 10+ bin there are 430 entries, 306 distinct pairs and 252 pairs seen once
 83 entries (19%) and 35 clades contribute. In 2-9 tips: 2,580 entries, 1,489 pairs, 1,201 seen once. On singletons:
 10,344 entries, 5,271 pairs, 3,843 seen once. The most recurrent pair in the whole run is C23018T,C23019T (713 entries,
 18 clades; codon 486 CCT to TTT). So there is a hotspot tail, but most pairs are distinct.
-The top 5 pairs of clade 21J (by total over all clades, restricted to those whose largest clade is 21J):
+The five most recurrent pairs within 21J alone (21J has 1,501 distinct pairs in 2,273 entries; 1,157 are seen once):
 
 | pair | spike site | change | 2-nt events | nodes shared by 2+ tips | events with another nt change within 15 nt on the branch | median nt changes on branch |
 |---|---|---|---|---|---|---|
-| G25352T,G25354T | 1264 | GTG>TTT (V1264F) | 13 | 5 | 0 | 3 |
-| G25203T,G25204T | 1214 | TGG>TTT (W1214F) | 10 | 4 | 0 | 2 |
+| G22886T,A22887T | 442 | GAT>TTT (D442F) | 27 | 4 | 25 | 8 |
 | T22673C,C22674T | 371 | TCC>CTC (S371L) | 27 | 4 | 18 | 7 |
-| T24581A,A24582C | 1007 | TAT>ACT (Y1007T) | 11 | 3 | 1 | 11 |
-| G24219A,G24220T | 886 | TGG>TAT (W886Y) | 11 | 11 | 0 | 3 |
+| A21996G,C21997T | 145 | TAC>TGT (Y145C) | 26 | 2 | 26 | 5 |
+| G23072A,G23073A | 504 | GGT>AAT (G504N) | 14 | 4 | 14 | 5 |
+| G25352T,G25354T | 1264 | GTG>TTT (V1264F) | 13 | 5 | 0 | 3 |
 
-Three of the five pairs have no other nucleotide change within 15 nt on the same branch, and a fourth has one in 1 of 11
-events. S371L is the exception (18 of 27) and lies in the 371 to 375 region that many lineages change. The tables list substitutions only (every entry matches
-`[ACGT]<pos>[ACGT]`), so a gap or indel next to a pair cannot be seen in them. Testing that explanation needs the
-alignment or the raw sequences.
+Four of the five pairs sit on branches that carry another nucleotide change within 15 nt (25 of 27, 18 of 27,
+26 of 26, 14 of 14 events). Sites 442, 371 and 504 lie in the receptor-binding region that many lineages change,
+so nearby changes are expected there. Site 145 lies next to the 142 to 145 deletion region. The tables list
+substitutions only (every entry matches `[ACGT]<pos>[ACGT]`), so a gap or indel next to a pair cannot be seen in
+them. The alignment is not in the run directory. Testing the alignment-error explanation needs the raw sequences.
+
+## Do a few big clades drive the 10+ bin?
+
+Command: read `results/bins56/bins_summary.tsv`, rows with `bin == 10+`, no new run.
+In the 10+ bin the 56 clades hold 124,023 nodes and 430 2-nt entries (0.347%). Among the 32 clades with at least 500
+nodes in the bin the rate runs from 0.00% (24F, 24C, 24B, 23C, 21C) to 1.30% (21K, 112 entries on 8,585 nodes), then 23B
+1.14% (16 on 1,402) and 25C 0.72% (9 on 1,248). 21K holds 6.9% of the nodes and 26.0% of the entries. 21J holds 26.2% of
+the nodes and 14.4% of the entries; 20I 7.4% and 12.1%; 21L 8.9% and 12.1%. So the spread is not only clade size: BA.1 has
+about four times the pooled rate. Only 21J, 21K and 21L have at least 1 expected coincidence pair in the bin; their ratios are
+46x, 95x and 69x.
