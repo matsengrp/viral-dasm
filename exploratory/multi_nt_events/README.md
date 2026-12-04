@@ -64,7 +64,14 @@ Command: `multi_nt_events.py $R OUT --clades 21J 21K 23A 24E --paths`
 | 23A | XBB.1.5 | 387,907 | 59,531 | 211 | 43 / 168 | 0.354 | 0.508 | 233 / 25 |
 | 24E | KP.3.1.1 | 124,359 | 22,403 | 141 | 30 / 111 | 0.629 | 0.941 | 137 / 17 |
 
+The node counts and percentages include root-path nodes (24E: 3 of the 141; 21K: 1 of 2,412;
+23A: 1 of 211; 21J: none). `events.tsv`, the branch-length table and the intermediate-codon
+table exclude them (24E: 134 2-nt events, not 137). The "in clade" share in
+`summary_by_clade.tsv` (`pct_s_nodes_multi_in_clade`) excludes them too.
 One node can carry several multi-nt codon changes, so codon changes exceed nodes.
+Re-derived by the manuscript session for 24E only (22,403 spike nodes, 141 multi-nt, 111 tip and 30 internal);
+the other clades and the pooled share are not yet re-derived. An awk check must match the `S:` entry
+and the `,` in the same `;`-position. Matching `,` anywhere in the row also catches non-spike entries (221 for 24E).
 
 **What the "about 2%" could have been.** No variant reproduces 2%.
 Command: `multi_nt_events.py $R OUT --clades <all 56>`. Over 56 clades, 8,691,254 nodes:
