@@ -139,3 +139,135 @@ All four DMS clades were scanned, 21J (3.2 GB of paths) included.
   error-prone sequences, but this has not been checked.
 - Whether UShER parsimony merges two single-nt steps into one branch, or splits one.
 - Why 21H, 24H and 25C have high shares (1.5–1.7%).
+
+## Pooled 0.61%: command, numerator and denominator (56 clades)
+
+```bash
+python3 -I multi_nt_events.py $R OUT --clades $(ls $R/mutations/*_mutations.tsv | xargs -n1 basename | sed 's/_mutations.tsv//')
+```
+Output: `results/all_56_clades_nopaths/summary_by_clade.tsv`, columns `s_nodes` and `s_nodes_multi`.
+These counts include root-path nodes (56 of the 11,272 multi-nt nodes; 1,012 of the 1,848,095
+denominator). Independent re-derivation of one clade, with the `S:` entry and the `,` matched
+at the same `;`-position:
+
+```bash
+awk -F'\t' 'NR>1 { na=split($2,a,";"); split($3,n,";"); s=m=0;
+  for(i=1;i<=na;i++) if (a[i] ~ /^S:/) { s=1; if (n[i] ~ /,/) m=1 }
+  S+=s; M+=m } END { print S, M }' $R/mutations/24E_mutations.tsv      # 22403 141
+```
+
+| clade | spike-mutating nodes | nodes with a multi-nt spike codon change | % |
+|---|---|---|---|
+| 19A | 2,879 | 20 | 0.695 |
+| 19B | 2,973 | 40 | 1.345 |
+| 20A | 45,415 | 253 | 0.557 |
+| 20B | 44,518 | 200 | 0.449 |
+| 20C | 18,147 | 85 | 0.468 |
+| 20D | 2,784 | 17 | 0.611 |
+| 20E | 16,377 | 55 | 0.336 |
+| 20F | 641 | 3 | 0.468 |
+| 20G | 19,893 | 99 | 0.498 |
+| 20H | 7,617 | 46 | 0.604 |
+| 20I | 106,584 | 660 | 0.619 |
+| 20J | 24,032 | 86 | 0.358 |
+| 21B | 1,800 | 9 | 0.500 |
+| 21C | 8,783 | 49 | 0.558 |
+| 21D | 2,061 | 17 | 0.825 |
+| 21E | 191 | 0 | 0.000 |
+| 21F | 5,511 | 15 | 0.272 |
+| 21G | 2,641 | 22 | 0.833 |
+| 21H | 3,755 | 65 | 1.731 |
+| 21I | 46,825 | 250 | 0.534 |
+| 21J | 409,797 | 1,840 | 0.449 |
+| 21K | 167,451 | 2,412 | 1.440 |
+| 21L | 169,543 | 1,382 | 0.815 |
+| 21M | 4,384 | 60 | 1.369 |
+| 22A | 24,117 | 86 | 0.357 |
+| 22B | 206,400 | 687 | 0.333 |
+| 22C | 27,408 | 133 | 0.485 |
+| 22D | 23,835 | 148 | 0.621 |
+| 22E | 62,004 | 185 | 0.298 |
+| 22F | 21,866 | 76 | 0.348 |
+| 23A | 59,531 | 211 | 0.354 |
+| 23B | 24,627 | 188 | 0.763 |
+| 23C | 11,053 | 58 | 0.525 |
+| 23D | 29,698 | 124 | 0.418 |
+| 23E | 13,015 | 54 | 0.415 |
+| 23F | 36,518 | 150 | 0.411 |
+| 23G | 4,524 | 23 | 0.508 |
+| 23H | 6,469 | 39 | 0.603 |
+| 23I | 5,513 | 39 | 0.707 |
+| 24A | 60,348 | 389 | 0.645 |
+| 24B | 9,495 | 48 | 0.506 |
+| 24C | 11,202 | 83 | 0.741 |
+| 24D | 2,310 | 10 | 0.433 |
+| 24E | 22,403 | 141 | 0.629 |
+| 24F | 12,148 | 59 | 0.486 |
+| 24G | 5,342 | 56 | 1.048 |
+| 24H | 3,815 | 62 | 1.625 |
+| 24I | 458 | 2 | 0.437 |
+| 25A | 7,972 | 68 | 0.853 |
+| 25B | 13,288 | 62 | 0.467 |
+| 25C | 25,633 | 388 | 1.514 |
+| 25D | 472 | 1 | 0.212 |
+| 25E | 550 | 5 | 0.909 |
+| 25F | 312 | 3 | 0.962 |
+| 25G | 796 | 7 | 0.879 |
+| 25H | 371 | 2 | 0.539 |
+| **pooled** | **1,848,095** | **11,272** | **0.61** |
+
+## Real or error? Split by how many tips share the node
+
+Command: `multi_nt_bins.py $R OUT --clades <all 56>` (25 s). Root-path nodes are excluded.
+Output: `results/bins56/bins_summary.tsv` (counts) and `spectrum.tsv`.
+Two expectations for the number of 2-nt in-codon changes:
+
+- **Chain expectation** (the path-cost model): per node, 1273 codons * 27 two-nt targets * t^2 / 9
+  over P(>= 1 spike nt change), where t is the branch's substitutions per site estimated from its
+  non-spike nucleotide mutations (n over 26,084 sites; t^2 as n(n-1)/L^2).
+- **Coincidence expectation:** pairs of spike changes on a node, C(m,2), times the chance that two
+  changes drawn from the clade's own observed per-site frequencies fall in one codon at two different
+  positions. It needs no t.
+
+| clade | tips sharing the node | spike-mutating nodes | with a 2-nt change | % | chain expectation % | same-codon pairs observed | coincidence expectation | ratio |
+|---|---|---|---|---|---|---|---|---|
+| 21J | 1 | 240,908 | 1,351 | 0.561 | 0.0049 | 2,682 | 45.1 | 59.41 |
+| 21J | 2-9 | 136,349 | 312 | 0.229 | 0.0030 | 474 | 13.0 | 36.55 |
+| 21J | 10+ | 32,535 | 54 | 0.166 | 0.0012 | 83 | 1.8 | 46.05 |
+| 21K | 1 | 106,809 | 1,800 | 1.685 | 0.0041 | 3,509 | 53.8 | 65.27 |
+| 21K | 2-9 | 52,042 | 403 | 0.774 | 0.0020 | 860 | 16.7 | 51.54 |
+| 21K | 10+ | 8,585 | 83 | 0.967 | 0.0005 | 181 | 1.9 | 95.11 |
+| 23A | 1 | 36,926 | 154 | 0.417 | 0.0050 | 242 | 6.1 | 39.66 |
+| 23A | 2-9 | 18,800 | 36 | 0.191 | 0.0030 | 60 | 2.2 | 27.00 |
+| 23A | 10+ | 3,771 | 5 | 0.133 | 0.0009 | 5 | 0.1 | 38.55 |
+| 24E | 1 | 14,811 | 105 | 0.709 | 0.0048 | 147 | 3.0 | 48.46 |
+| 24E | 2-9 | 6,283 | 20 | 0.318 | 0.0026 | 34 | 0.7 | 48.37 |
+| 24E | 10+ | 1,267 | 4 | 0.316 | 0.0011 | 4 | 0.1 | 56.91 |
+| POOLED | 1 | 1,117,562 | 8,107 | 0.725 | 0.0052 | 14,199 | 306.4 | 46.34 |
+| POOLED | 2-9 | 605,498 | 2,113 | 0.349 | 0.0030 | 3,381 | 91.4 | 37.01 |
+| POOLED | 10+ | 124,023 | 365 | 0.294 | 0.0012 | 592 | 10.6 | 55.87 |
+
+The per-node rate is 2.1 to 2.5 times lower in shared nodes than on singletons. The excess over the
+coincidence expectation is about the same in every bin (37 to 56 times pooled), so it is not confined
+to singletons. Spectrum, pooled over 56 clades (singleton / 2-9 / 10+ tips): adjacent codon positions
+80.5 / 79.5 / 83.5% of the 2-nt events; both changes transversions 33 / 35 / 32%; both C>T 6.4 / 6.2 / 3.3%;
+both A>G 1.6 / 2.1 / 1.6%. The most common pair in 2-9 tips is C>T+C>T (161), then G>T+G>T (141).
+The APOBEC context (TC) is known only for C>T at codon positions 2 and 3, so it is not a full test.
+Not done: the background single-change spectrum for comparison, an adjacent-pair control across a
+codon boundary, and a check for artifacts that many tips share.
+
+## DMS join: are events with two deleterious intermediates depleted?
+
+Command: `dms_path_check.py results/four_clades/events.tsv ~/re/viral-dasm/data/dms results/dms_path_check.tsv`
+(events.tsv is local; the DMS files are in this repository). 2-nt events outside the root path whose parent
+amino acid equals the DMS wildtype at the site. "Closed route" means both intermediate amino acids have DMS
+effect below the threshold (a stop codon counts). Null: a target chosen uniformly among the possible 2-nt targets of
+the same parent codon with a tolerated endpoint, complete DMS data, and the same number of transitions.
+
+| clade | threshold | events analyzed | closed route, observed | closed route, expected | z | better-route effect, observed | expected |
+|---|---|---|---|---|---|---|---|
+
+Few events have a closed route (about 1 to 6 expected per clade), so the test has almost no power. Where there
+is a signal it goes the other way: more closed routes than expected in Delta and BA.1 (z 1.4 and 2.9). The
+better-route effect differs from the null by 0.01 to 0.1 in DMS units, which is small. 1,127 of 2,273 Delta events
+have a missing DMS cell, so the analyzed set is a subset. This does not support a cost for intermediates. It does not rule one out.
