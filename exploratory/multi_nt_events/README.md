@@ -306,7 +306,7 @@ clade's per-position change frequency (root-path nodes excluded).
 | 24E | 10+ | 3 / 0.1 = 57.66x | 3 / 0.0 = 199.84x | 1 / 0.0 = 54.78x | 1 / 0.1 = 21.22x |
 
 Pairs across a codon boundary are enriched at least as much as pairs inside a codon (adjacent: 74x against 50x
-on singletons, 105x against 62x in nodes shared by 10+ tips). Pairs two apart are enriched about 26 to 47 times on
+on singletons, 105x against 62x in nodes shared by 10+ tips). Pairs two apart are enriched 26 to 41 times, pooled, on
 both sides. So the clustering follows nucleotide distance and does not follow codon structure.
 Taking the frequencies r only from single-nt entries, so the multi-nt events do not feed their own expectation,
 changes the pooled same-codon ratio from 46 / 37 / 56 to 48 / 38 / 58 (`results/bins56_rsingle/`, option `--r-single-only`).
@@ -330,7 +330,7 @@ The top 5 pairs of clade 21J (by total over all clades, restricted to those whos
 | T24581A,A24582C | 1007 | TAT>ACT (Y1007T) | 11 | 3 | 1 | 11 |
 | G24219A,G24220T | 886 | TGG>TAT (W886Y) | 11 | 11 | 0 | 3 |
 
-Four of the five pairs have no other nucleotide change within 15 nt on the same branch. S371L is the exception
-and lies in the 371 to 375 region that many lineages change. The tables list substitutions only (every entry matches
+Three of the five pairs have no other nucleotide change within 15 nt on the same branch, and a fourth has one in 1 of 11
+events. S371L is the exception (18 of 27) and lies in the 371 to 375 region that many lineages change. The tables list substitutions only (every entry matches
 `[ACGT]<pos>[ACGT]`), so a gap or indel next to a pair cannot be seen in them. Testing that explanation needs the
 alignment or the raw sequences.
