@@ -71,7 +71,7 @@ def categories(parts, parent_codon):
     return cats
 
 
-def scan_clade(run, clade):
+def scan_clade(run, clade, r_single_only=False):
     spike = {}                                   # node -> [bin, m, n2, n3]
     r_alt = defaultdict(int)                     # (pos, alt) -> occurrences
     spec = defaultdict(int)                      # (bin, category) -> count
@@ -92,8 +92,9 @@ def scan_clade(run, clade):
                 parts = [MUT.match(x).groups() for x in n.split(",")]
                 parts = [(r, int(p), al) for r, p, al in parts]
                 m += len(parts)
-                for _, p, al in parts:
-                    r_alt[(p, al, lv)] += 1      # leaves kept to drop root-path later
+                if not r_single_only or len(parts) == 1:
+                    for _, p, al in parts:
+                        r_alt[(p, al, lv)] += 1      # leaves kept to drop root-path later
                 if len(parts) == 2:
                     n2 += 1
                     evs.append((parts, c.split(">")[0]))
@@ -147,6 +148,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("run_dir"); ap.add_argument("out_dir")
     ap.add_argument("--clades", nargs="+", required=True)
+    ap.add_argument("--r-single-only", action="store_true",
+                    help="take the per-site change frequencies from single-nt entries only, "
+                         "so the multi-nt events do not feed their own chance expectation")
     a = ap.parse_args()
     run = Path(a.run_dir) / "mutations"
     out_dir = Path(a.out_dir); out_dir.mkdir(parents=True, exist_ok=True)
@@ -154,7 +158,7 @@ def main():
     pooled = {b: defaultdict(float) for b in BINS}
     pooled_spec = defaultdict(int)
     for clade in a.clades:
-        out, spec, pi = scan_clade(run, clade)
+        out, spec, pi = scan_clade(run, clade, a.r_single_only)
         for b in BINS:
             rows.append(dict(clade=clade, bin=b, pi=f"{pi:.3e}", **out[b]))
             for k, v in out[b].items():

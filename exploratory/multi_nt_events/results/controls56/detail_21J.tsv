@@ -1,0 +1,6 @@
+pair	spike_site	codon_change_examples	events	nodes_shared_by_2plus_tips	events_with_another_nt_change_within_15nt_on_same_branch	median_nt_changes_on_branch
+G25352T,G25354T	1264	GTG>TTT (V1264F)	13	5	0	3
+G25203T,G25204T	1214	TGG>TTT (W1214F)	10	4	0	2
+T22673C,C22674T	371	TCC>CTC (S371L)	27	4	18	7
+T24581A,A24582C	1007	TAT>ACT (Y1007T)	11	3	1	11
+G24219A,G24220T	886	TGG>TAT (W886Y)	11	11	0	3

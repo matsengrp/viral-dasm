@@ -271,3 +271,66 @@ Few events have a closed route (about 1 to 6 expected per clade), so the test ha
 is a signal it goes the other way: more closed routes than expected in Delta and BA.1 (z 1.4 and 2.9). The
 better-route effect differs from the null by 0.01 to 0.1 in DMS units, which is small. 1,127 of 2,273 Delta events
 have a missing DMS cell, so the analyzed set is a subset. This does not support a cost for intermediates. It does not rule one out.
+
+## Why the 24E percentages differ between sessions
+
+`pct_nodes_with_2nt` is the share of spike-mutating nodes that carry at least one 2-nt codon change.
+Counting 2-nt codon changes instead gives 108 / 22 / 4 changes in 24E (singleton / 2-9 / 10+ tips), which is
+0.729 / 0.350 / 0.316% of 14,811 / 6,283 / 1,267 nodes. A few nodes carry two such changes (105 / 20 / 4 nodes).
+The root-path rule and the denominators are the same. `bins_summary.tsv` has both columns (`nodes_with_2nt`, `entries_2nt`).
+The 10+ bin in the earlier message is 430 entries on 365 nodes in all 56 clades.
+
+## Control: adjacent pairs across codon boundaries
+
+Command: `multi_nt_controls.py $R OUT --clades <all 56> --detail 21J` (20 s). Output: `results/controls56/`.
+For each node, pairs of spike nucleotide changes at positions p and p+g, split by whether both lie in one codon.
+Observed pairs / expected pairs = ratio. The expectation is C(m,2) per node times 2 * sum r_p r_(p+g), with r_p the
+clade's per-position change frequency (root-path nodes excluded).
+
+| clade | tips sharing the node | adjacent, within codon | adjacent, across a codon boundary | 2 apart, within codon | 2 apart, across a boundary |
+|---|---|---|---|---|---|
+| POOLED | 1 | 10,902 / 219.8 = 49.60x | 5,693 / 77.1 = 73.86x | 3,297 / 86.6 = 38.06x | 7,605 / 224.7 = 33.85x |
+| POOLED | 2-9 | 2,584 / 65.4 = 39.51x | 1,565 / 23.1 = 67.60x | 797 / 26.0 = 30.70x | 1,728 / 66.5 = 25.98x |
+| POOLED | 10+ | 467 / 7.6 = 61.63x | 281 / 2.7 = 104.88x | 125 / 3.0 = 41.42x | 303 / 7.8 = 38.90x |
+| 21J | 1 | 1,997 / 30.1 = 66.43x | 1,142 / 12.7 = 89.67x | 685 / 15.1 = 45.43x | 1,586 / 33.8 = 46.96x |
+| 21J | 2-9 | 362 / 8.6 = 41.91x | 280 / 3.7 = 76.52x | 112 / 4.3 = 25.85x | 239 / 9.7 = 24.63x |
+| 21J | 10+ | 66 / 1.2 = 54.98x | 53 / 0.5 = 104.22x | 17 / 0.6 = 28.23x | 49 / 1.4 = 36.33x |
+| 21K | 1 | 2,704 / 37.5 = 72.06x | 1,180 / 12.2 = 96.64x | 805 / 16.2 = 49.58x | 1,729 / 37.0 = 46.74x |
+| 21K | 2-9 | 627 / 11.7 = 53.83x | 325 / 3.8 = 85.75x | 233 / 5.0 = 46.23x | 449 / 11.5 = 39.10x |
+| 21K | 10+ | 139 / 1.3 = 104.64x | 66 / 0.4 = 152.70x | 42 / 0.6 = 73.08x | 94 / 1.3 = 71.78x |
+| 23A | 1 | 189 / 4.2 = 45.60x | 143 / 2.0 = 72.84x | 53 / 2.0 = 27.08x | 99 / 4.2 = 23.74x |
+| 23A | 2-9 | 39 / 1.5 = 25.83x | 42 / 0.7 = 58.74x | 21 / 0.7 = 29.46x | 24 / 1.5 = 15.80x |
+| 23A | 10+ | 2 / 0.1 = 22.70x | 5 / 0.0 = 119.82x | 3 / 0.0 = 72.11x | 0 / 0.1 = 0.00x |
+| 24E | 1 | 126 / 2.2 = 56.11x | 48 / 0.7 = 74.09x | 21 / 0.8 = 26.66x | 52 / 2.0 = 25.57x |
+| 24E | 2-9 | 24 / 0.5 = 46.12x | 11 / 0.1 = 73.27x | 10 / 0.2 = 54.78x | 5 / 0.5 = 10.61x |
+| 24E | 10+ | 3 / 0.1 = 57.66x | 3 / 0.0 = 199.84x | 1 / 0.0 = 54.78x | 1 / 0.1 = 21.22x |
+
+Pairs across a codon boundary are enriched at least as much as pairs inside a codon (adjacent: 74x against 50x
+on singletons, 105x against 62x in nodes shared by 10+ tips). Pairs two apart are enriched about 26 to 47 times on
+both sides. So the clustering follows nucleotide distance and does not follow codon structure.
+Taking the frequencies r only from single-nt entries, so the multi-nt events do not feed their own expectation,
+changes the pooled same-codon ratio from 46 / 37 / 56 to 48 / 38 / 58 (`results/bins56_rsingle/`, option `--r-single-only`).
+A pair of changes at one site in two lineages counts once for each node, because each node is one draw.
+A node with m changes contributes C(m,2) distinct pairs, each at most once. A 3-nt codon change counts as 3 pairs.
+
+## Control: do the events recur at the same site pairs?
+
+`results/controls56/pair_clade_bin.tsv` and `recurrent_pairs.tsv` (2-nt entries keyed by positions and substitutions).
+In the 10+ bin there are 430 entries, 306 distinct pairs and 252 pairs seen once; the 10 most common pairs cover
+83 entries (19%) and 35 clades contribute. In 2-9 tips: 2,580 entries, 1,489 pairs, 1,201 seen once. On singletons:
+10,344 entries, 5,271 pairs, 3,843 seen once. The most recurrent pair in the whole run is C23018T,C23019T (713 entries,
+18 clades; codon 486 CCT to TTT). So there is a hotspot tail, but most pairs are distinct.
+The top 5 pairs of clade 21J (by total over all clades, restricted to those whose largest clade is 21J):
+
+| pair | spike site | change | 2-nt events | nodes shared by 2+ tips | events with another nt change within 15 nt on the branch | median nt changes on branch |
+|---|---|---|---|---|---|---|
+| G25352T,G25354T | 1264 | GTG>TTT (V1264F) | 13 | 5 | 0 | 3 |
+| G25203T,G25204T | 1214 | TGG>TTT (W1214F) | 10 | 4 | 0 | 2 |
+| T22673C,C22674T | 371 | TCC>CTC (S371L) | 27 | 4 | 18 | 7 |
+| T24581A,A24582C | 1007 | TAT>ACT (Y1007T) | 11 | 3 | 1 | 11 |
+| G24219A,G24220T | 886 | TGG>TAT (W886Y) | 11 | 11 | 0 | 3 |
+
+Four of the five pairs have no other nucleotide change within 15 nt on the same branch. S371L is the exception
+and lies in the 371 to 375 region that many lineages change. The tables list substitutions only (every entry matches
+`[ACGT]<pos>[ACGT]`), so a gap or indel next to a pair cannot be seen in them. Testing that explanation needs the
+alignment or the raw sequences.
