@@ -1,0 +1,5 @@
+clade	homolog	rows	rows_internal	rows_tip	s_nodes	s_nodes_internal	s_nodes_tip	s_nodes_nonsyn	s_nodes_multi	s_nodes_multi_internal	s_nodes_multi_tip	s_nodes_multi_nonsyn	s_entries	s_entries_nonsyn	s_entries_2nt	s_entries_3nt	s_entries_multi_nonsyn	tip_flag_disagrees_with_name	rows_unaligned_fields	max_leaves	s_nodes_rootpath	s_nodes_multi_rootpath	pct_s_nodes_multi_in_clade	pct_s_nodes_multi	pct_s_entries_multi	pct_nonsyn_nodes_multi	branch_nt_median	branch_nt_min	branch_nt_max	tips_scanned
+21J	Delta	2019816	917685	1102131	409797	168889	240908	278746	1840	384	1456	1811	462334	306971	2273	322	2558	5370	0	4344573	5	0	0.449	0.449	0.561	0.650	8	2	67	4344573
+21K	BA.1	886611	369765	516846	167451	60642	106809	110215	2412	519	1893	2380	195880	129504	3294	419	3669	2358	0	1942882	15	1	1.440	1.440	1.896	2.159	9	2	89	1942882
+23A	XBB.1.5	253594	110831	142763	59531	22605	36926	39569	211	43	168	201	68263	43974	233	25	247	568	0	387907	34	1	0.353	0.354	0.378	0.508	6.0	2	36	387907
+24E	KP.3.1.1	87758	35856	51902	22403	7592	14811	14770	141	30	111	139	25751	16297	137	17	152	308	0	124359	42	3	0.617	0.629	0.598	0.941	4.0	2	25	124359
