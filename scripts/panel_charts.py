@@ -16,6 +16,7 @@ pipeline runs only where ``snakemake`` is installed.
 
 from __future__ import annotations
 
+import json
 import shutil
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -116,8 +117,15 @@ PANEL_FONT_SIZE = 18
 #: What the two axes of every scatter are. What they measure -- an estimated
 #: fitness effect, or its shift between clades -- is in each panel's title, so
 #: the axis only has to name the approach that produced the number.
+#:
+#: "per-clade", not bare "counts": the paper also reports a full-tree counts
+#: estimate and a per-pool one (`fig:l455f`'s panel B draws all three), and
+#: every number on these axes is the clade's own fit. The prose already makes
+#: the distinction -- "per-clade counts estimates", "the full-tree counts
+#: approach" -- so an axis reading "counts approach" was the one place the
+#: paper left the resolution to be guessed.
 X_AXIS_TITLE = "DASM approach"
-Y_AXIS_TITLE = "counts approach"
+Y_AXIS_TITLE = "per-clade counts approach"
 
 
 def save_panel(
@@ -185,6 +193,75 @@ def copy_panel_to_manuscript(
     copied = destination / source.name
     shutil.copy2(source, copied)
     return copied
+
+
+#: Legend labels that are wrapped rather than drawn on one line, and where.
+#: Panel A's key names both approaches, and "per-clade counts" set on one line
+#: is about 300 px wider than "counts" was. Panel A shares its row with B and
+#: C, and `figure_layout.compose` solves one dpi for the whole figure from the
+#: widest row -- so that width is paid as type size on *every* panel of the
+#: figure: 11.9 pt down to 11.2. Wrapped, it comes back to 11.8.
+LEGEND_LABEL_BREAKS = {"per-clade counts": ("per-clade", "counts")}
+
+
+def _write_label_expr(node: object, expression: str) -> int:
+    """Set ``labelExpr`` on every encoding legend in a Vega-Lite spec."""
+    written = 0
+    if isinstance(node, dict):
+        for key, value in node.items():
+            # `config.legend` is a `LegendConfig`, which has no `labelExpr`
+            # and rejects one. Nothing under `config` is an encoding's legend.
+            if key == "config":
+                continue
+            if key == "legend" and isinstance(value, dict):
+                value["labelExpr"] = expression
+                written += 1
+            written += _write_label_expr(value, expression)
+    elif isinstance(node, list):
+        for item in node:
+            written += _write_label_expr(item, expression)
+    return written
+
+
+def break_legend_labels(
+    chart: alt.TopLevelMixin,
+    breaks: Mapping[str, Sequence[str]] = LEGEND_LABEL_BREAKS,
+) -> alt.TopLevelMixin:
+    """``chart`` with the labels in ``breaks`` wrapped onto their own lines.
+
+    Vega-Lite wraps a legend label only through ``labelExpr`` returning an
+    array of lines, and ``labelExpr`` belongs to a *legend* rather than to
+    ``LegendConfig`` -- so it cannot ride along with the font sizes a panel
+    sets through ``configure_legend``, and has to be written onto the legend
+    of each encoding that draws a key.
+
+    **Through the spec, not the chart objects.** Assigning ``labelExpr`` to an
+    ``alt.Legend`` that is already built inside a layer is accepted in silence
+    and does not reach the rendered panel.
+
+    Call it before ``configure_*``: those add a ``config`` block this walks
+    past, and the round trip through ``from_dict`` would drop nothing but is
+    one more thing to reason about.
+
+    Raises when it finds no legend to write to. A renamed label or a chart
+    that stopped drawing a key would otherwise fail silently, and the symptom
+    -- a wider panel A, and smaller type on every panel beside it -- shows up
+    only in the composed figure.
+    """
+    expression = (
+        " ".join(
+            f"datum.label === {json.dumps(label)} ? {json.dumps(list(lines))} :"
+            for label, lines in breaks.items()
+        )
+        + " datum.label"
+    )
+    spec = chart.to_dict()
+    if not _write_label_expr(spec, expression):
+        raise ValueError(
+            f"no encoding legend to wrap {sorted(breaks)} in; the chart draws "
+            f"no key, or the labels have been renamed."
+        )
+    return alt.Chart.from_dict(spec)
 
 
 def stat_label(row: pd.Series | None, n_plotted: int) -> str:
