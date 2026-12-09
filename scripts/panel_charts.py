@@ -126,13 +126,15 @@ PANEL_FONT_SIZE = 18
 #: paper left the resolution to be guessed.
 #:
 #: The y title is given as its lines. Vega-Lite rotates a y title and sets a
-#: list one line beside the next, so "approach" sits inboard of the words it
-#: belongs to rather than running the title the length of the axis; `LADDER_
-#: Y_TITLE` and `SHIFT_ERROR_X_TITLE` are written the same way. The x title is
-#: short enough to stay on one line, and splitting it would only push the
-#: panel's plot area up.
+#: list one line beside the next, so the title reads across the panel's edge
+#: instead of running the length of the axis; `LADDER_Y_TITLE` and
+#: `SHIFT_ERROR_X_TITLE` are written the same way. The break is after the
+#: qualifier, which puts "counts approach" -- the thing being named, and the
+#: words the x title answers -- inboard, and matches where panel A's key
+#: breaks the same phrase. The x title is short enough to stay on one line,
+#: and splitting it would only push the panel's plot area up.
 X_AXIS_TITLE = "DASM approach"
-Y_AXIS_TITLE = ["per-clade counts", "approach"]
+Y_AXIS_TITLE = ["per-clade", "counts approach"]
 
 
 def save_panel(
