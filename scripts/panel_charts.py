@@ -124,8 +124,15 @@ PANEL_FONT_SIZE = 18
 #: the distinction -- "per-clade counts estimates", "the full-tree counts
 #: approach" -- so an axis reading "counts approach" was the one place the
 #: paper left the resolution to be guessed.
+#:
+#: The y title is given as its lines. Vega-Lite rotates a y title and sets a
+#: list one line beside the next, so "approach" sits inboard of the words it
+#: belongs to rather than running the title the length of the axis; `LADDER_
+#: Y_TITLE` and `SHIFT_ERROR_X_TITLE` are written the same way. The x title is
+#: short enough to stay on one line, and splitting it would only push the
+#: panel's plot area up.
 X_AXIS_TITLE = "DASM approach"
-Y_AXIS_TITLE = "per-clade counts approach"
+Y_AXIS_TITLE = ["per-clade counts", "approach"]
 
 
 def save_panel(
@@ -1310,7 +1317,7 @@ def shift_panel(
     domain: list[float],
     size: int,
     x_title: str | None,
-    y_title: str | None,
+    y_title: str | list[str] | None,
 ) -> alt.LayerChart:
     """One clade pair's shift scatter, on axes shared with every other cell.
 
