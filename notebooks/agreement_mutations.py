@@ -153,7 +153,10 @@ def _(PANEL_MODEL, SELECTION, SPEC, TABLE_PATH, charts, mo, panels):
             x_title="clade",
             y_title="fitness effect",
             color_title="approach",
-            series_labels={"delta_fitness": "counts", "log_sf": "DASM"},
+            # "per-clade counts", matching `charts.Y_AXIS_TITLE` on panels B
+            # and D: this panel's whole point is that the estimate moves from
+            # clade to clade, so the series cannot be called just "counts".
+            series_labels={"delta_fitness": "per-clade counts", "log_sf": "DASM"},
             series_colors=(charts.COUNTS_GREY, charts.DASM_PURPLE),
             series_shapes=("circle", "triangle"),
             title=(f"estimated per-clade fitness effect of {panels.LOOKUP_MUTATION}"),
@@ -170,6 +173,10 @@ def _(PANEL_MODEL, SELECTION, SPEC, TABLE_PATH, charts, mo, panels):
             extra_tooltips={"count_noise_p": "Poisson p (DASM vs count)"},
             **charts.lookup_panel_sizing(len(LOOKUP)),
         )
+        # Wrapped before any `configure_*`, which is where `labelExpr` has to
+        # go and is also what keeps this panel from widening its row; see
+        # `charts.break_legend_labels`.
+        _chart = charts.break_legend_labels(_chart)
         # Every piece of type on the panel at one size, set through
         # `configure_*` on the outer layer rather than per-encoding, so the
         # band, the two series and the title cannot drift apart.
