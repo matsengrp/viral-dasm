@@ -36,7 +36,9 @@ import altair as alt
 import matplotlib.figure
 import numpy as np
 import pandas as pd
-from panels import PANEL_FORMATS, figure_dir, tex_figure_dir
+# `clade_label` is also the name of a parameter of `shift_grid` below, which
+# shadows this inside that one function and nowhere else.
+from panels import PANEL_FORMATS, clade_label, figure_dir, tex_figure_dir
 
 # Re-exported, like the statistics through `scripts/panels.py`: a notebook then
 # imports its charts from one module and never names `dasm2` itself, which is
@@ -210,7 +212,36 @@ def copy_panel_to_manuscript(
 #: C, and `figure_layout.compose` solves one dpi for the whole figure from the
 #: widest row -- so that width is paid as type size on *every* panel of the
 #: figure: 11.9 pt down to 11.2. Wrapped, it comes back to 11.8.
-LEGEND_LABEL_BREAKS = {"per-clade counts": ("per-clade", "counts")}
+#:
+#: `fig:subsampling` panel D's key names the same approaches and pays the same
+#: way, only in width rather than in type size: its legend sits in the right
+#: margin of an `hconcat`, so every pixel a label takes is a pixel the two
+#: columns of plots do not get.
+#:
+#: Both qualifiers break after the qualifier, which is where `Y_AXIS_TITLE`
+#: and panel A's key break the same phrases -- "counts" lands inboard in all
+#: of them. A label named here and absent from a given scale is handed back
+#: untouched, so one dict serves every panel.
+LEGEND_LABEL_BREAKS = {
+    "per-clade counts": ("per-clade", "counts"),
+    "full-tree counts": ("full-tree", "counts"),
+}
+
+
+def label_break_expr(breaks: Mapping[str, Sequence[str]]) -> str:
+    """A Vega expression that sets the labels in ``breaks`` over their lines.
+
+    Vega-Lite wraps a label -- in a legend or in a facet header -- only when
+    an expression returns an array of lines for it. Everything else is handed
+    back untouched, so one expression can serve a whole scale.
+    """
+    return (
+        " ".join(
+            f"datum.label === {json.dumps(label)} ? {json.dumps(list(lines))} :"
+            for label, lines in breaks.items()
+        )
+        + " datum.label"
+    )
 
 
 def _write_label_expr(node: object, expression: str) -> int:
@@ -257,13 +288,7 @@ def break_legend_labels(
     -- a wider panel A, and smaller type on every panel beside it -- shows up
     only in the composed figure.
     """
-    expression = (
-        " ".join(
-            f"datum.label === {json.dumps(label)} ? {json.dumps(list(lines))} :"
-            for label, lines in breaks.items()
-        )
-        + " datum.label"
-    )
+    expression = label_break_expr(breaks)
     spec = chart.to_dict()
     if not _write_label_expr(spec, expression):
         raise ValueError(
@@ -1934,10 +1959,15 @@ BACKGROUND_SERIES = (
 #: :func:`background_panel` orders its sub-panels by the first series named --
 #: would also reorder that figure's mutations by the DASM, the thing under
 #: test, instead of by the observation.
+#: In the key's order, which `background_panel`'s ``stack_follows_key`` also
+#: makes the stacking order: the DASM on top, then the counts approach given
+#: the panel's split, then the counts approach given no split at all. The
+#: same order as `fig:agreement` panel A's key, which names the middle arm
+#: "per-clade counts" because its split is the clade rather than the pool.
 L455F_BACKGROUND_SERIES = (
     ("DASM", "dasm_effect", DASM_PURPLE, "^"),
-    ("full-tree counts", "full_tree_effect", COUNTS_GREY_LIGHT, "s"),
     ("per-pool counts", "counts_effect", COUNTS_GREY, "o"),
+    ("full-tree counts", "full_tree_effect", COUNTS_GREY_LIGHT, "s"),
 )
 
 #: Where :func:`background_panel` writes its ``absent_label``, as a fraction
@@ -2112,6 +2142,7 @@ def background_panel(
     sub_x_label: str | None = None,
     series: Sequence[tuple[str, str, str, str]] = BACKGROUND_SERIES,
     series_on_top: str | None = None,
+    stack_follows_key: bool = False,
     legend_title: str = ARM_LEGEND_TITLE,
 ) -> matplotlib.figure.Figure:
     """One row of background estimates: `fig:within_clade_shifts`' panels
@@ -2283,6 +2314,15 @@ def background_panel(
             names are what the panel CSV is written under, so a reader of
             that file would find an experiment filed as a counts estimate.
             `fig:l455f`'s panel A is the one such caller.
+        stack_follows_key: Stack the series in the key's order, its first
+            entry on top. Matplotlib builds a key from the handles in the
+            order they were plotted, which couples the key to the stack and
+            leaves the first-named series at the *bottom* -- the bind
+            ``series_on_top`` answers one series at a time. Set here, the
+            series are drawn back to front and the handles put back into
+            ``series`` order afterwards, so a key that leads with the series
+            under test also draws it on top. Not combinable with
+            ``series_on_top``, which would then be arguing with it.
         series_on_top: Which series is drawn over the others, whatever its
             place in ``series``. ``None`` leaves the stacking to that order,
             which puts the last series named on top. `fig:l455f`'s panel B
@@ -2319,6 +2359,13 @@ def background_panel(
         raise KeyError(
             f"spread_columns names series {unknown}, which this panel does not "
             f"draw. Its series are {sorted(known)}."
+        )
+    if stack_follows_key and series_on_top is not None:
+        raise ValueError(
+            "stack_follows_key and series_on_top both set. The first orders "
+            "the whole stack and the second lifts one series out of it, so "
+            "together they say two different things about where "
+            f"{series_on_top!r} goes."
         )
     if series_on_top is not None and series_on_top not in known:
         raise KeyError(
@@ -2458,7 +2505,11 @@ def background_panel(
         limits = y_domain if y_domains is None else y_domains[member]
         part = frame[frame[group_column] == member].sort_values("background_order")
         x = list(range(len(part)))
-        for label, column, colour, marker in series:
+        # Back to front when the key leads the stack, so that the first
+        # series named is the last drawn and so the one on top.
+        for label, column, colour, marker in (
+            tuple(reversed(series)) if stack_follows_key else series
+        ):
             lift = BACKGROUND_TOP_LIFT if label == series_on_top else 0
             # Under the markers, so a whisker shorter than the dot is hidden
             # by it rather than drawn over it: the dot is the estimate and the
@@ -2763,6 +2814,10 @@ def background_panel(
     # slot, which is what the surplus column is for.
     if legend:
         handles, labels = axes[0][0].get_legend_handles_labels()
+        if stack_follows_key:
+            # Collected in plotting order, which was reversed above: put them
+            # back, so the key reads in the order `series` names.
+            handles, labels = handles[::-1], labels[::-1]
         spare = axes[0][len(drawn)] if columns > len(drawn) else axes[0][-1]
         key = figure.legend(
             handles,
@@ -3324,13 +3379,73 @@ def count_ecdf_panel(
 #: `within_clade_metrics` regresses on, so the drawn slope and the reported one
 #: are the same number read two ways. Each is said once for the whole grid --
 #: the x title under it, the y title rotated down its left -- rather than once
-#: per cell, which is most of why eight cells fit a short, wide panel.
-ARM_GRID_X_TITLE = "counts-based fitness effect computed at full depth"
+#: per cell, which is most of why twelve cells fit a short, wide panel.
+#:
+#: "per-clade" on the x title, because the target is that approach's estimate
+#: and one of the rows above is the same approach at the other extreme of
+#: partitioning: a bare "counts-based" would leave a reader to guess which of
+#: the two rows the axis is. The name is the paper's, as `ARM_METHOD_LABELS`
+#: has it. It costs nothing -- the grid is wider than the title either way.
+ARM_GRID_X_TITLE = "per-clade counts-based fitness effect computed at full depth"
 ARM_GRID_Y_TITLE = ["fitness effect computed", "at a given sampling depth"]
 
-#: What labels panel C's rows, which is the approach rather than the bare
-#: method name the tables are keyed by.
-ARM_METHOD_ROW_LABELS = {"counts": "counts approach", "DASM": "DASM approach"}
+#: How far right the grid's title has to be nudged to sit over the plots.
+#: A chart title anchors to the middle of the *view*, which includes the
+#: rotated row-label band and the y axis down the left but almost nothing on
+#: the right, so an untouched "middle" lands 90 px left of the grid it names
+#: -- the same trap that put :data:`ARM_GRID_X_TITLE` on the column facet
+#: rather than on the chart. That facet has one title slot and the x title
+#: spends it, so the clade's has to be a chart title, and this is the
+#: correction: half the difference between the left band and the right
+#: padding, in chart px.
+#:
+#: `TitleParams(frame="group")` is not the way out. It anchors to the group's
+#: left edge, which puts the title further wrong rather than less.
+#:
+#: Measured against the panel as it stands: the plots' ink spans 198..1271 of
+#: a 1288 px view, centre 734, and the title lands there with this. It is a
+#: measurement of the left band's width, so a longer row label or a different
+#: axis font would want it measured again -- by eye, which is where a title
+#: off its plots shows up first.
+ARM_GRID_TITLE_DX = 68
+
+#: How far the grid's title sits above the column headers, in chart px.
+#:
+#: Matched to the gap on the other side: the y title's ink ends 93 px short
+#: of the rotated row labels, so the title is set 93 px short of the column
+#: headers. The two gaps are the same distance on the page, which is what
+#: stops the title from reading as part of the "full depth" header row.
+#:
+#: Calibrated rather than converted. One unit here is not one chart px on
+#: disk -- the title block's own height moves with it, and not linearly -- so
+#: the figure comes from successive renders: the gap measured 23 px at 0,
+#: 77 px at 17 and 98 px at 22, which puts 93 px at this.
+ARM_GRID_TITLE_OFFSET = 21
+
+#: What names each approach: panel C's rows and panel D's key, one spelling
+#: for both, so the row a reader sees in C and the series they match it to in
+#: D cannot come apart. The tables stay keyed by the bare method name, which
+#: is a column value rather than prose.
+#:
+#: The spelling is the rest of the paper's: `fig:l455f`'s panel B calls the
+#: same two counts fits "full-tree counts" and "per-pool counts", and
+#: `fig:agreement`'s panel A keys its grey series "per-clade counts".
+#:
+#: **Without the word "approach"**, which panel C's rows used to carry. A row
+#: label here is rotated, so its length is spent against the row's *height*:
+#: "per-clade counts approach" comes to about 325 px at
+#: :data:`SUBSAMPLING_TITLE_PX` against :data:`ARM_SCATTER_SIZE`'s 190, and
+#: Vega draws it anyway, straight through the rows either side and across the
+#: facet title beside it. Wrapping is not available -- `Header.labelExpr` is
+#: accepted and then ignored for facet labels, unlike a legend's -- so the
+#: label has to be short enough as written. These are, at 16 characters
+#: against the 15 of the "counts approach" that fitted when there were two
+#: rows.
+ARM_METHOD_LABELS = {
+    "counts": "per-clade counts",
+    "full_tree": "full-tree counts",
+    "DASM": "DASM",
+}
 
 #: Panel C's cell. 190 rather than something smaller because the row label is
 #: rotated: a vertical label has to fit inside its row's height, and
@@ -3367,8 +3482,62 @@ ARM_TICK_MARGIN = 1.4
 #: `fig:within_clade_shifts`: one approach is one colour across the paper.
 #: Shape carries the same split, so the DASM series is the triangle here that
 #: it is in `fig:agreement`, in print and in black and white alike.
-ARM_METHOD_COLOURS = {"counts": COUNTS_GREY, "DASM": DASM_PURPLE}
-ARM_METHOD_SHAPES = {"counts": "circle", "DASM": "triangle"}
+ARM_METHOD_COLOURS = {
+    "counts": COUNTS_GREY,
+    "full_tree": COUNTS_GREY_LIGHT,
+    "DASM": DASM_PURPLE,
+}
+ARM_METHOD_SHAPES = {
+    "counts": "circle",
+    "full_tree": "square",
+    "DASM": "triangle",
+}
+
+#: The order every key that names the three approaches reads in -- and, since
+#: each of those panels stacks its series to follow its key, the order they
+#: are stacked in, the first on top. `fig:agreement` panel A, `fig:l455f`
+#: panel B and `fig:subsampling` panel D all use it, so a reader who learns
+#: the key once has learned it for the paper.
+#:
+#: The DASM first, as the series under test; then the counts approach at
+#: whatever split the panel is about, which is the clade in panel A and the
+#: pool in panel B; then the counts approach given no split at all.
+#:
+#: **Not `panels.LADDER_METHODS`**, which orders `fig:subsampling` panel C's
+#: *rows*. Those are read down the page as a progression, from the arm that
+#: falls away to the two that do not, and leading them with the DASM would
+#: give away the end of the row before the reader reaches it. Which series a
+#: key leads with and which row a grid opens with are different questions,
+#: and the two constants answer one each.
+APPROACH_KEY_ORDER: tuple[str, ...] = ("DASM", "counts", "full_tree")
+
+#: Which column of a per-clade lookup frame each approach is, for
+#: `fig:agreement` panel A. Only the column names are that panel's own: the
+#: name, colour and marker come from the three dicts above, so an approach is
+#: one colour and one marker wherever the paper draws it.
+APPROACH_COLUMNS = {
+    "DASM": "log_sf",
+    "counts": "delta_fitness",
+    "full_tree": "full_tree_effect",
+}
+
+#: Panel A's series as ``(label, column, colour, shape)`` rows, which is the
+#: shape :func:`dasm2.analysis.charts.mutation_lookup_line` takes its four
+#: series arguments in. A tuple of rows rather than four parallel sequences,
+#: so a series cannot be added to one and forgotten in another.
+#:
+#: Built over :data:`APPROACH_KEY_ORDER` rather than over
+#: :data:`APPROACH_COLUMNS`, so that the key order is stated once and this
+#: panel cannot come to disagree with the other two about it.
+APPROACH_SERIES = tuple(
+    (
+        ARM_METHOD_LABELS[method],
+        APPROACH_COLUMNS[method],
+        ARM_METHOD_COLOURS[method],
+        ARM_METHOD_SHAPES[method],
+    )
+    for method in APPROACH_KEY_ORDER
+)
 
 
 def arm_fit_line(
@@ -3458,7 +3627,7 @@ def arm_scatter_grid(
         for arm in arms:
             cell = frames[(arm, method)]
             keys = {
-                "method": ARM_METHOD_ROW_LABELS[method],
+                "method": ARM_METHOD_LABELS[method],
                 "arm_label": depth_label(arm),
             }
             row = metrics[(metrics["arm"] == arm) & (metrics["method"] == method)]
@@ -3617,7 +3786,7 @@ def arm_scatter_grid(
             # area only, excluding the row-label band and the y axis.
             row=alt.Row(
                 "method:N",
-                sort=[ARM_METHOD_ROW_LABELS[m] for m in methods],
+                sort=[ARM_METHOD_LABELS[m] for m in methods],
                 # The header labels name the approach, so the quantity the two
                 # share is said once here, down the left -- the mirror of the x
                 # title under the grid.
@@ -3662,6 +3831,21 @@ def arm_scatter_grid(
                 ),
             ),
             spacing={"row": 34, "column": 14},
+        )
+        # Which clade's clouds these are, over the grid. Said here rather than
+        # left to the caption because panel D beside it draws five clades and
+        # this one draws a single clade's rows: a reader moving between them
+        # should not have to find out from the prose which they are looking
+        # at. `dx` is doing real work -- see :data:`ARM_GRID_TITLE_DX`.
+        .properties(
+            title=alt.TitleParams(
+                text=f"clade {clade_label(clade)}",
+                anchor="middle",
+                dx=ARM_GRID_TITLE_DX,
+                offset=ARM_GRID_TITLE_OFFSET,
+                fontSize=SUBSAMPLING_TITLE_PX,
+                fontWeight="bold",
+            )
         )
         .configure_axis(
             labelFontSize=SUBSAMPLING_LABEL_PX, titleFontSize=SUBSAMPLING_LABEL_PX
@@ -3709,6 +3893,21 @@ def arm_ladder_grid(
     long = metrics[
         metrics["method"].isin(list(methods)) & metrics["clade"].isin(list(clades))
     ].copy()
+    # The key reads in the paper's words, not in the table's keys, and the
+    # scales below are built over the same labels so the swatch, the marker
+    # and the text cannot come apart.
+    long["method"] = long["method"].map(ARM_METHOD_LABELS)
+    method_labels = [ARM_METHOD_LABELS[method] for method in methods]
+    # The key leads the stack, as `fig:agreement` panel A and `fig:l455f`
+    # panel B do. A line mark with a colour encoding compiles to one group per
+    # colour, and Vega emits those groups in the order their keys are first
+    # met in the data -- so the stack is this sort, back to front against
+    # `methods`, which leaves the first series named drawn last and so on top.
+    # Stable, so rows within a series keep the order they arrived in.
+    draw_rank = {label: -index for index, label in enumerate(method_labels)}
+    long = long.sort_values(
+        "method", key=lambda column: column.map(draw_rank), kind="stable"
+    )
     if r_floor is not None:
         long["pearson_r"] = long["pearson_r"].clip(lower=r_floor)
     arm_names = [depth_label(arm) for arm in arms]
@@ -3741,11 +3940,16 @@ def arm_ladder_grid(
     )
 
     colours = alt.Scale(
-        domain=list(methods), range=[ARM_METHOD_COLOURS[m] for m in methods]
+        domain=method_labels, range=[ARM_METHOD_COLOURS[m] for m in methods]
     )
     shapes = alt.Scale(
-        domain=list(methods), range=[ARM_METHOD_SHAPES[m] for m in methods]
+        domain=method_labels, range=[ARM_METHOD_SHAPES[m] for m in methods]
     )
+
+    # Spelled out rather than left to Vega's implicit legend: `labelExpr` is a
+    # property of a *legend*, and `break_legend_labels` below can only write
+    # into one the spec already carries.
+    key = alt.Legend(title=ARM_LEGEND_TITLE)
 
     def column(field: str, title: str, scale, axis, row_labels: bool):
         # The axis reads in plain English, so the plotted field is the label
@@ -3798,14 +4002,15 @@ def arm_ladder_grid(
             .encode(
                 x=x_enc,
                 y=y_enc,
-                color=alt.Color("method:N", title=ARM_LEGEND_TITLE, scale=colours),
+                color=alt.Color("method:N", legend=key, scale=colours),
                 # Shape on the same field as colour, so Vega-Lite merges the two
                 # into one legend -- and so the DASM series is the triangle here
                 # that it is in `fig:agreement`, in print and in black and white
-                # alike. The same title as colour: Vega merges two channels on
-                # one field into a single legend only when their definitions
-                # agree.
-                shape=alt.Shape("method:N", title=ARM_LEGEND_TITLE, scale=shapes),
+                # alike. **The same `key` object on both channels**: Vega merges
+                # two channels on one field into a single legend only when their
+                # definitions agree, so the two have to be written once rather
+                # than spelled twice.
+                shape=alt.Shape("method:N", legend=key, scale=shapes),
                 tooltip=["clade", "arm_name", "method", "value"],
             ),
         ]
@@ -3850,7 +4055,7 @@ def arm_ladder_grid(
             )
         )
 
-    return (
+    grid = (
         alt.hconcat(
             column("pearson_r", "Pearson r", r_scale, r_axis, True),
             column("regression_slope", "slope", slope_scale, slope_axis, False),
@@ -3860,9 +4065,20 @@ def arm_ladder_grid(
             labelFontSize=SUBSAMPLING_LABEL_PX, titleFontSize=SUBSAMPLING_LABEL_PX
         )
         .configure_legend(
-            labelFontSize=SUBSAMPLING_LABEL_PX, titleFontSize=SUBSAMPLING_LABEL_PX
+            labelFontSize=SUBSAMPLING_LABEL_PX,
+            titleFontSize=SUBSAMPLING_LABEL_PX,
+            # Vega truncates a legend label at 200 px by default, which cut
+            # "per-clade counts" to "per-clade cou...". The wrapping below
+            # brings the longest line well under even the default; this is
+            # kept so that dropping a break shows up as a wide key rather
+            # than as a silently truncated one.
+            labelLimit=400,
         )
     )
+    # Two lines per key entry, so the key costs the plots roughly one word of
+    # width instead of two. The key is in the right margin of the `hconcat`,
+    # which makes this the whole panel's width rather than only the legend's.
+    return break_legend_labels(grid)
 
 
 # ---------------------------------------------------------------------------

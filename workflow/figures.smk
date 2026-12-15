@@ -102,6 +102,7 @@ from panel_spec import (
     SHIFT_ERROR_PANELS,
     SUPPLEMENT_FORMATS,
     SUBSAMPLING_FIGURE_STEM,
+    POOLED_CLADE,
     SUBSAMPLING_LADDER_CLADES,
     SUBSAMPLING_PANEL_LETTERS,
     SUBSAMPLING_SELECTION,
@@ -170,13 +171,18 @@ def ladder_arm_fitness_files(*_):
     Twenty files, not the directory: five clades at four sampling depths,
     where full depth is the directory's own level and each cap arm is a
     subdirectory named for its corpus.
+
+    Plus one clade-pooled grid per arm, which is the panels' third predictor.
+    It is filed as the `POOLED_CLADE` clade, so it needs no second path
+    helper, and it is per arm rather than per clade because the whole-tree fit
+    has no clade resolution to vary by.
     """
     root = mat_pcp_path("aamut_fitness_dir")
     return [
         str(aamut_grid_path(root, clade, arm))
         for clade in SUBSAMPLING_LADDER_CLADES
         for arm in CORPUS_NAMES
-    ]
+    ] + [str(aamut_grid_path(root, POOLED_CLADE, arm)) for arm in CORPUS_NAMES]
 
 
 rule panels:
@@ -1305,9 +1311,11 @@ rule subsampling_ladder:
 
     The per-arm amino-acid tables are declared as files rather than as the
     directory, in the style of `rule subsampling_depth`'s grids: twenty of
-    them, five clades at four sampling depths. These are the arms' **own**
-    counts refits, which are the panel's second predictor -- the target is the
-    full-depth estimate `rule score` already joined onto every arm's rows.
+    them, five clades at four sampling depths, plus one clade-pooled grid per
+    arm. These are the arms' **own** counts refits, per clade and over the
+    whole tree, which are two of the panels' three predictors -- the target is
+    the full-depth per-clade estimate `rule score` already joined onto every
+    arm's rows.
     """
     input:
         panels="scripts/panels.py",
@@ -1363,6 +1371,10 @@ rule agreement_mutations:
         dasm2_init="dasm2/__init__.py",
         notebook="notebooks/agreement_mutations.py",
         table=SCORED_TABLE,
+        # The clade-pooled grid, which is panel A's third series: one
+        # whole-tree number for the mutation, drawn flat across the clades.
+        # `rule l455f` declares the same file for the same reason.
+        pooled=str(mat_pcp_path("aamut_fitness_pooled_file")),
         # Every clade's founder: the shift panel drops identical pairs on
         # four of them, and `unobservable_founder_codons` reads one per clade
         # scored. Plus the two files that predicate is built from.
@@ -1379,6 +1391,7 @@ rule agreement_mutations:
     shell:
         "marimo export html {input.notebook} -o {output.html} --force"
         " -- --table {input.table}"
+        " --pooled {input.pooled}"
         " --selection {wildcards.selection}"
         " > {log} 2>&1"
 

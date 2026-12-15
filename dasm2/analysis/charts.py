@@ -15,6 +15,7 @@ the pipeline only runs where `snakemake` is installed, so the group that has
 snakemake is the group that needs altair.
 """
 
+from collections.abc import Sequence
 from typing import Optional
 
 try:
@@ -43,12 +44,14 @@ def mutation_lookup_line(
     interval_columns: Optional[tuple[str, str]] = None,
     interval_label: str = "95% interval",
     extra_tooltips: Optional[dict[str, str]] = None,
-    series_colors: tuple[str, str] = ("steelblue", "coral"),
-    series_shapes: tuple[str, str] = ("circle", "circle"),
+    value_columns: Sequence[str] = ("delta_fitness", "log_sf"),
+    stack_follows_key: bool = False,
+    series_colors: Sequence[str] = ("steelblue", "coral"),
+    series_shapes: Sequence[str] = ("circle", "circle"),
 ) -> alt.LayerChart:
     """Build a line chart tracking a mutation's metrics across clades.
 
-    The two series are the two ways of estimating one mutation's effect, so
+    The series are the several ways of estimating one mutation's effect, so
     they share a y axis: ``series_labels`` renames them for the legend without
     touching the column names the caller assembled, which keeps the naming a
     presentation choice rather than a change to the data contract.
@@ -86,21 +89,58 @@ def mutation_lookup_line(
             carry through the melt and append to the series tooltip. Absent
             columns are ignored, so a caller can offer a column it only
             sometimes computes.
-        series_colors: ``(delta_fitness, log_sf)`` colours, in that order --
-            the same order as the legend domain, so the pair cannot be read
-            onto the wrong series. Parameterized rather than fixed because a
-            notebook that also draws scatters wants one palette across all of
-            them.
-        series_shapes: ``(delta_fitness, log_sf)`` point shapes, same order.
-            Shape is redundant with colour on screen and the only thing left
-            when the figure is printed in black and white, so a caller
-            preparing a figure distinguishes the series twice. The default
-            is a circle for both.
+        value_columns: Which columns of ``lookup_df`` are series, in the
+            order the legend lists them. The default is the two the panel
+            began with; a caller adds a third by naming it here, together
+            with its colour and shape. A column that is one value repeated
+            down the frame draws flat, which is what an estimate with no
+            clade resolution has to say.
+        stack_follows_key: Stack the series in the key's order, its first
+            entry on top. Vega draws one group per colour in the order the
+            colours are first met in the data, so the melt below decides the
+            stack while ``value_columns`` decides the key: left alone, the
+            first series named ends up at the *bottom*. Set here, the frame
+            is melted back to front while the legend keeps ``value_columns``'
+            order, so a key that leads with the series under test also draws
+            it on top.
+        series_colors: One colour per entry of ``value_columns``, in that
+            order -- the same order as the legend domain, so a colour cannot
+            be read onto the wrong series. Parameterized rather than fixed
+            because a notebook that also draws scatters wants one palette
+            across all of them.
+        series_shapes: One point shape per entry of ``value_columns``, same
+            order. Shape is redundant with colour on screen and the only
+            thing left when the figure is printed in black and white, so a
+            caller preparing a figure distinguishes the series twice. The
+            default is a circle for both of the default columns.
 
     Returns:
-        Layered chart: the optional grey interval band, a two-line overlay
-        (delta_fitness, log_sf), and a zero reference line.
+        Layered chart: the optional grey interval band, one line per entry of
+        ``value_columns``, and a zero reference line.
+
+    Raises:
+        ValueError: If ``value_columns`` is empty, names a column
+            ``lookup_df`` does not carry, or is a different length from
+            ``series_colors`` or ``series_shapes``. Silently drawing fewer
+            series than were asked for would read as a missing estimate
+            rather than as a miscall.
     """
+    value_columns = list(value_columns)
+    if not value_columns:
+        raise ValueError("value_columns is empty, so there is no series to draw.")
+    absent = [column for column in value_columns if column not in lookup_df.columns]
+    if absent:
+        raise ValueError(
+            f"value_columns names {absent}, which lookup_df does not carry. "
+            f"Its columns are {sorted(lookup_df.columns)}."
+        )
+    for name, given in (("series_colors", series_colors), ("series_shapes", series_shapes)):
+        if len(given) != len(value_columns):
+            raise ValueError(
+                f"{name} has {len(given)} entries for "
+                f"{len(value_columns)} value_columns; they are matched by "
+                f"position, so a short one would silently shift the rest."
+            )
     # Melt to long form
     id_vars = ["clade"]
     for optional in ("expected_count", "actual_count"):
@@ -115,14 +155,18 @@ def mutation_lookup_line(
 
     long = lookup_df.melt(
         id_vars=id_vars,
-        value_vars=["delta_fitness", "log_sf"],
+        # Back to front when the key leads the stack: the last column melted
+        # is the last group Vega meets, and so the one drawn on top.
+        value_vars=value_columns[::-1] if stack_follows_key else value_columns,
         var_name="metric",
         value_name="value",
     ).dropna(subset=["value"])
 
-    labels = {"delta_fitness": "delta_fitness", "log_sf": "log_sf"}
+    labels = {column: column for column in value_columns}
     labels.update(series_labels or {})
     long["metric"] = long["metric"].map(labels)
+    # The legend's order, and the order the colours and shapes are matched in.
+    series_domain = [labels[column] for column in value_columns]
 
     sort_order = clade_order if clade_order else sorted(lookup_df["clade"].unique())
 
@@ -184,7 +228,7 @@ def mutation_lookup_line(
             color=alt.Color(
                 "metric:N",
                 scale=alt.Scale(
-                    domain=[labels["delta_fitness"], labels["log_sf"]],
+                    domain=series_domain,
                     range=list(series_colors),
                 ),
                 legend=alt.Legend(title=color_title),
@@ -195,7 +239,7 @@ def mutation_lookup_line(
             shape=alt.Shape(
                 "metric:N",
                 scale=alt.Scale(
-                    domain=[labels["delta_fitness"], labels["log_sf"]],
+                    domain=series_domain,
                     range=list(series_shapes),
                 ),
                 legend=alt.Legend(title=color_title),

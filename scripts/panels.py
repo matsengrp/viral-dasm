@@ -131,6 +131,7 @@ from panel_spec import (  # noqa: F401  (re-exported for the notebooks)
     SUBSAMPLING_SELECTION,
     SUPPLEMENT_FORMATS,
     TABLE_COLUMNS,
+    POOLED_CLADE,
     aamut_grid_path,
     clade_label,
     figure_candidates,
@@ -1048,10 +1049,16 @@ def count_ecdf_frame(
 # `fig:subsampling` panels C and D: what thinning costs each approach
 # ---------------------------------------------------------------------------
 
-#: The two approaches panels C and D compare, in the order they are drawn.
+#: The three approaches panels C and D compare, in the order they are drawn.
 #: Spelled here rather than at each call site because the string is a column
 #: value in the panel CSVs and a facet title in the charts.
-LADDER_METHODS = ("counts", "DASM")
+#:
+#: Per-clade counts first, because it is the approach whose estimate is also
+#: the target and so is the baseline the other two are read against; then the
+#: whole-tree counts fit, which is the same approach at the other extreme of
+#: partitioning; then the DASM. `fig:l455f`'s panel B names the same three in
+#: the same spirit.
+LADDER_METHODS = ("counts", "full_tree", "DASM")
 
 #: Panel C's and D's filter choices. The clip is this figure's, not the
 #: library's; everything else is the published spec.
@@ -1083,6 +1090,55 @@ def arm_counts_estimate(
         .rename(columns={"delta_fitness_ratio": "log_selection_factor"})
         .dropna()
     )
+
+
+def arm_pooled_estimate(
+    aamut_dir: Path, arm: str, *, gene: str = GENE
+) -> pd.DataFrame:
+    """One arm's whole-tree counts estimate, as panels C and D's third predictor.
+
+    The clade-pooled grid at this sampling depth: one value per mutation,
+    fitted across every clade the mutation is defined in, with no clade
+    resolution at all. Panels C and D read it as a predictor of the *per-clade*
+    target, so it is deliberately the same number in every clade's cell -- what
+    the counts approach says when it is not handed the partition the panel is
+    about, which is the comparison `fig:l455f`'s panel B draws for one
+    mutation and this figure draws for all of them.
+
+    Each arm has its own pooled grid, refitted on that arm's thinned tree, so
+    this degrades with sampling like the other two predictors rather than
+    sitting fixed across the ladder.
+
+    :func:`aamut_grid_path` with :data:`POOLED_CLADE`, not a second path
+    helper: the pooled table is filed as the "all" clade, which is the reason
+    `lib.clade_roster` has to keep it out of its glob.
+
+    ``log_selection_factor``, like :func:`arm_counts_estimate`, because that is
+    the column :func:`within_clade_metrics` takes its predictor from.
+
+    Raises:
+        ValueError: If a mutation appears twice after the gene filter. The
+            grids carry one row per gene a site falls in, so without the
+            filter a spike mutation can collide with another reading frame's
+            row for the same site; a silent duplicate would inflate every
+            cell's n and be caught only as a grid-shape error much later.
+    """
+    frame = pd.read_csv(aamut_grid_path(aamut_dir, POOLED_CLADE, arm))
+    in_gene = frame["gene"].fillna("").str.split(";").apply(lambda g: gene in g)
+    estimate = (
+        frame.loc[in_gene, ["aa_mutation", "delta_fitness_ratio"]]
+        .rename(columns={"delta_fitness_ratio": "log_selection_factor"})
+        .dropna()
+    )
+    if not estimate["aa_mutation"].is_unique:
+        repeated = estimate.loc[
+            estimate["aa_mutation"].duplicated(), "aa_mutation"
+        ].unique()
+        raise ValueError(
+            f"the pooled grid for arm {arm!r} has more than one {gene} row for "
+            f"{len(repeated)} mutations, including {sorted(repeated)[:5]}."
+        )
+    return estimate
 
 
 def pooled_counts_estimate(
@@ -1147,10 +1203,15 @@ def ladder_frames(
     different population. So the count filter runs once, on full depth, and
     every arm is scored over exactly those mutations.
 
-    **The target is the same column in every frame**: the full-depth counts
-    estimate, which ``rule score`` joined onto every arm's rows. Only the
-    predictor changes -- the arm's DASM for one method, the arm's own counts
-    refit for the other.
+    **The target is the same column in every frame**: the full-depth per-clade
+    counts estimate, which ``rule score`` joined onto every arm's rows. Only
+    the predictor changes -- the arm's DASM, the arm's own per-clade counts
+    refit, or the arm's whole-tree counts fit.
+
+    Only the per-clade refit is the target's own approach, so only its
+    full-depth cell is the target against itself and fixed at r = 1. The
+    whole-tree fit is a different estimand even at full depth, and its
+    full-depth cell is a result rather than a baseline.
 
     **Each arm's DASM is the model `subsampling_model` names for it**, which
     is the largest one trained on that tree rather than one model throughout.
@@ -1164,9 +1225,12 @@ def ladder_frames(
         ``log_selection_factor`` (the predictor), clipped by ``spec``.
 
     Raises:
-        ValueError: If an arm's model has no rows at that arm. A half-scored
-            campaign would otherwise draw a panel with a column missing and
-            nothing saying which.
+        ValueError: If an arm's model has no rows at that arm, or if an arm's
+            pooled grid does not cover every mutation of the fixed population.
+            A half-scored campaign would otherwise draw a panel with a column
+            missing and nothing saying which, and a short pooled grid would
+            quietly score one row of the grid over fewer mutations than the
+            rows beside it.
     """
     arms = tuple(CORPUS_NAMES) if arms is None else tuple(arms)
     target = spec.fitness_metric
@@ -1189,6 +1253,9 @@ def ladder_frames(
 
     frames: dict[tuple[str, str, str], pd.DataFrame] = {}
     for arm in arms:
+        # Once per arm, not once per clade: the whole-tree fit has no clade
+        # resolution, so every clade's cell reads the same table.
+        pooled = arm_pooled_estimate(aamut_dir, arm)
         arm_model = subsampling_model(arm)
         table = read_scored_table(
             table_path, models=[arm_model], arm=arm, clades=clades
@@ -1214,6 +1281,18 @@ def ladder_frames(
             frames[(arm, clade, "counts")] = clip_axes(counts, spec.clip_lower)[
                 ["aa_mutation", target, "log_selection_factor"]
             ]
+            whole_tree = kept.merge(pooled, on="aa_mutation")
+            if len(whole_tree) != len(kept):
+                raise ValueError(
+                    f"the pooled grid for arm {arm!r} is missing "
+                    f"{len(kept) - len(whole_tree)} of clade {clade!r}'s "
+                    f"{len(kept)} mutations. Every cell of panel C has to "
+                    f"carry the same n, and a cell scored over a subset would "
+                    f"answer a different question than the two beside it."
+                )
+            frames[(arm, clade, "full_tree")] = clip_axes(
+                whole_tree, spec.clip_lower
+            )[["aa_mutation", target, "log_selection_factor"]]
     return frames
 
 

@@ -439,12 +439,20 @@ CLIP_LOWER = None
 MIN_COUNTS: tuple[int, ...] = (0, 10)
 
 #: The three predictors, in the order both panels draw them: the column each
-#: reads, and the name the figure gives it. Ported from `dms_comparison.py`'s
-#: `_specs` and `_methods`, which are the same three in the same order.
+#: reads, and the name the figure gives it.
+#:
+#: The order is `fig:subsampling` panel C's, which stacks the same three
+#: approaches as rows: the per-clade fit, then the whole-tree fit, then the
+#: DASM. A reader moving between the two figures reads one ordering, and in
+#: both it runs from the approach that gives up the most statistical power
+#: to the one that gives up the least.
+#:
+#: Ported from `dms_comparison.py`'s `_specs` and `_methods`, which are the
+#: same three predictors; that experiment drew them DASM first.
 METHODS: tuple[tuple[str, str], ...] = (
-    ("log_selection_factor", "DASM"),
     ("delta_fitness_ratio", "per-clade counts"),
     (POOLED_METRIC, "full-tree counts"),
+    ("log_selection_factor", "DASM"),
 )
 
 #: The column every predictor is correlated against.

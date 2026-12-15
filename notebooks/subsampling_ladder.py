@@ -17,10 +17,11 @@ def _(mo):
     # `fig:subsampling` panels C and D
 
     What thinning the tree costs each approach. For every clade, the
-    full-depth counts estimate is the target; each arm's model — `dasm-85k`
-    trained on that arm's corpus — and each arm's own counts refit are the two
-    predictors. **Panel C** is the clouds, for Delta. **Panel D** is the two
-    statistics, for the five deepest clades.
+    full-depth per-clade counts estimate is the target, and there are three
+    predictors: that arm's own per-clade counts refit, that arm's whole-tree
+    counts fit, and `dasm-85k` trained on that arm's corpus. **Panel C** is
+    the clouds, for Delta. **Panel D** is the two statistics, for the five
+    deepest clades.
 
     **The mutation set is fixed on the full-depth arm.** Filtering each arm on
     its own counts would score a thinned arm only over the mutations it still
@@ -29,8 +30,12 @@ def _(mo):
     full depth, and every arm is scored over exactly those mutations — so
     `n` is identical down each column of the table below.
 
-    **The full-depth counts cell is the target against itself**, so it sits at
-    r = 1 and slope = 1 by construction. It is the baseline, not a result.
+    **The full-depth per-clade counts cell is the target against itself**, so
+    it sits at r = 1 and slope = 1 by construction. It is the baseline, not a
+    result. The whole-tree fit is a different estimand -- one value per
+    mutation, with no clade resolution -- so its full-depth cell is a result
+    like any other, and it is the same number in every clade's cell at a given
+    arm.
 
     **GISAID**: reads the scored table and mat-pcp's per-clade fitness tables;
     writes publishable fitness effects, selection factors and correlations.
@@ -200,7 +205,12 @@ def _(ARMS, SELECTION, charts, metrics, mo, panels):
             metrics,
             clades=panels.SUBSAMPLING_LADDER_CLADES,
             arms=ARMS,
-            methods=panels.LADDER_METHODS,
+            # The key's order, not panel C's row order: this panel is read as
+            # one series against its comparators, and leads with the DASM the
+            # way `fig:agreement` panel A and `fig:l455f` panel B do. Panel C
+            # above keeps `panels.LADDER_METHODS`, which is a progression down
+            # the page rather than a key.
+            methods=charts.APPROACH_KEY_ORDER,
         ),
         panels.LADDER_ARM_PANELS[1],
         selection=SELECTION,

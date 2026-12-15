@@ -542,6 +542,13 @@ def subsampling_caps() -> tuple[int, ...]:
     return tuple(cap_of(name) for name in CORPUS_NAMES if name.startswith("cap_"))
 
 
+#: The clade name the clade-pooled grid is filed under. `all_aamut_fitness.csv`
+#: ends in :data:`FITNESS_SUFFIX` exactly as a clade's own grid does, which is
+#: why `lib.clade_roster` has to exclude it from its glob -- and why the pooled
+#: table needs no path helper of its own.
+POOLED_CLADE = "all"
+
+
 def aamut_grid_path(root: Path, clade: str, arm: str) -> Path:
     """One clade's amino-acid grid at one sampling depth.
 
