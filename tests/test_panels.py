@@ -1747,9 +1747,15 @@ def write_fake_arm_fitness(directory: Path, table: pd.DataFrame) -> Path:
 
     Full depth at the top level and each cap arm in a subdirectory named for
     its corpus, which is `panel_spec.aamut_grid_path`'s layout. The full-depth
-    file carries the target itself, so the full-depth counts cell is the
-    target against itself -- r = 1 by construction, which is the panel's
+    file carries the target itself, so the full-depth per-clade counts cell is
+    the target against itself -- r = 1 by construction, which is the panel's
     stated baseline and the test below.
+
+    Each arm also gets the clade-pooled grid the third predictor reads, filed
+    as the `POOLED_CLADE` clade. It carries one row per mutation over every
+    clade, as mat-pcp's does, and its own noise: a pooled fit that happened to
+    equal the per-clade one would make the two predictors indistinguishable
+    and the tests below vacuous.
     """
     for arm in lib.CORPUS_NAMES:
         root = directory if arm == lib.FULL_DEPTH.name else directory / arm
@@ -1773,6 +1779,29 @@ def write_fake_arm_fitness(directory: Path, table: pd.DataFrame) -> Path:
                     + noise,
                 }
             ).to_csv(root / f"{clade}{lib.FITNESS_SUFFIX}", index=False)
+        # One row per mutation for the whole arm, which is what "pooled over
+        # every clade" means: no clade column, and `source_clade` naming the
+        # clades that went in, as mat-pcp writes it.
+        pooled = rows.drop_duplicates("aa_mutation")
+        pooled_noise = numpy.random.default_rng(
+            100 + lib.CORPUS_NAMES.index(arm)
+        ).normal(0, 0.3 + 0.3 * lib.CORPUS_NAMES.index(arm), len(pooled))
+        pd.DataFrame(
+            {
+                "gene": lib.GENE,
+                "aa_mutation": pooled["aa_mutation"].to_numpy(),
+                "aa_site": pooled["aa_site"].to_numpy(),
+                "clade_founder_aa": pooled["parent_aa"].to_numpy(),
+                "mutant_aa": pooled["mutant_aa"].to_numpy(),
+                "actual_count": pooled["actual_count"].to_numpy(),
+                "expected_count": pooled["predicted_count"].to_numpy(),
+                "source_clade": ";".join(LADDER_CLADES),
+                "delta_fitness_ratio": pooled["delta_fitness_ratio"].to_numpy()
+                + pooled_noise,
+            }
+        ).to_csv(
+            root / f"{panel_spec.POOLED_CLADE}{lib.FITNESS_SUFFIX}", index=False
+        )
     return directory
 
 
@@ -1818,6 +1847,46 @@ def test_the_full_depth_counts_cell_is_the_target_against_itself(ladder):
     for row in full.itertuples(index=False):
         assert row.pearson_r == pytest.approx(1.0, abs=1e-12)
         assert row.regression_slope == pytest.approx(1.0, abs=1e-12)
+
+
+def test_the_whole_tree_cell_is_a_result_and_not_a_baseline(ladder):
+    """The third method is a different estimand from the target, even at full depth.
+
+    The per-clade refit above is the target's own approach, so its full-depth
+    cell is fixed at 1. The whole-tree fit is one value per mutation with no
+    clade resolution, so nothing pins its full-depth cell -- and a reader who
+    carried the baseline reading across from the row above would mistake a
+    result for an identity. Asserted as "not 1" rather than as a value,
+    because the value is the data's.
+    """
+    _frames, metrics, _table, _aamut = ladder
+    full = metrics[
+        (metrics["arm"] == lib.FULL_DEPTH.name) & (metrics["method"] == "full_tree")
+    ]
+    assert not full.empty
+    for row in full.itertuples(index=False):
+        assert row.pearson_r != pytest.approx(1.0, abs=1e-6)
+
+
+def test_the_whole_tree_predictor_has_no_clade_resolution(ladder):
+    """One arm's pooled fit is the same number in every clade's cell.
+
+    That is what makes it the comparator the figure wants: what the counts
+    approach says when it is not handed the partition the panel is about. A
+    pooled grid accidentally read per clade would still draw, and would draw
+    something subtly better than the approach can do.
+    """
+    frames, _metrics, _table, _aamut = ladder
+    for arm in lib.CORPUS_NAMES:
+        seen: dict[str, float] = {}
+        for clade in LADDER_CLADES:
+            frame = frames[(arm, clade, "full_tree")]
+            for row in frame.itertuples(index=False):
+                previous = seen.setdefault(row.aa_mutation, row.log_selection_factor)
+                assert previous == pytest.approx(row.log_selection_factor), (
+                    f"{row.aa_mutation} has two whole-tree estimates at arm "
+                    f"{arm!r}, so the pooled grid is being read per clade."
+                )
 
 
 def test_a_clade_a_cap_thins_keeps_its_place(ladder):

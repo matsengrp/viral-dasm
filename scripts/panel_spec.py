@@ -542,6 +542,13 @@ def subsampling_caps() -> tuple[int, ...]:
     return tuple(cap_of(name) for name in CORPUS_NAMES if name.startswith("cap_"))
 
 
+#: The clade name the clade-pooled grid is filed under. `all_aamut_fitness.csv`
+#: ends in :data:`FITNESS_SUFFIX` exactly as a clade's own grid does, which is
+#: why `lib.clade_roster` has to exclude it from its glob -- and why the pooled
+#: table needs no path helper of its own.
+POOLED_CLADE = "all"
+
+
 def aamut_grid_path(root: Path, clade: str, arm: str) -> Path:
     """One clade's amino-acid grid at one sampling depth.
 
@@ -1537,13 +1544,20 @@ L455F_BOX_IN: tuple[float, float] = (7.5, 7.0)
 #: whatever that handle leaves.
 #:
 #: Solved rather than guessed, against the composition this figure is printed
-#: beside: `fig:agreement` places its panels at 755 dpi for 7.2 pt titles,
-#: and this panel is 4,833 px wide inside a box 7.5 in wide less 0.12 in of
-#: margin, so 4833 / (750 * 7.38) is the scale that lands on the same 7.2 pt.
-#: `rule compose_l455f`'s log prints what it actually solved; read it there
-#: rather than from this comment if the panel is ever redrawn at another
-#: size.
-L455F_FIGURE_SCALE = 0.873
+#: beside, and re-solved whenever either panel is redrawn -- a redraw changes
+#: the pixels `compose` divides by, so a scale left alone silently drifts off
+#: its target. Both rules print what they solved, so the solve is a ratio of
+#: two log lines rather than a calculation from panel dimensions:
+#: `rule compose_agreement` reports 6.8 pt titles, and this figure reported
+#: 8.2 pt at the previous scale of 0.873, so 0.873 * 6.8 / 8.2 lands on the
+#: same 6.8 pt. The panel letters follow, 14.0 pt to 11.6 pt, which is
+#: `fig:agreement`'s to within the log's precision.
+#:
+#: The figure's width on the page is whatever this leaves: 5.43 in against
+#: `fig:agreement`'s 6.75 in. Matching type and matching width cannot both
+#: be had, because this figure's panels are drawn at fewer pixels per inch of
+#: content than its neighbours'; type is the one a reader sees as wrong.
+L455F_FIGURE_SCALE = 0.724
 
 #: The columns the panels read. Named rather than taken whole: the table is
 #: 1,425,760 rows per run over 24 columns, and the pooled `*_all` half,

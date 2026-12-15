@@ -64,6 +64,9 @@ def _(mo):
     # different file from the one the rule declared.
     _args = mo.cli_args()
     TABLE_PATH = Path(str(_args["table"]))
+    # Panel A's third series, on the same footing as the table: the rule
+    # declares it, so the notebook is handed it rather than naming it twice.
+    POOLED_PATH = Path(str(_args["pooled"]))
     SELECTION = str(_args.get("selection") or panels.DEFAULT_SELECTION)
     MODELS = panels.selection_models(SELECTION)
     # Panels A, B and D are per-model pictures, so both the panel and its CSV
@@ -73,6 +76,7 @@ def _(mo):
     return (
         MODELS,
         PANEL_MODEL,
+        POOLED_PATH,
         SELECTION,
         TABLE_PATH,
         charts,
@@ -125,7 +129,7 @@ def _(mo, panels):
 
 
 @app.cell
-def _(PANEL_MODEL, SELECTION, SPEC, TABLE_PATH, charts, mo, panels):
+def _(PANEL_MODEL, POOLED_PATH, SELECTION, SPEC, TABLE_PATH, charts, mo, panels):
     LOOKUP = panels.with_count_noise_interval(
         panels.lookup_frame(
             # Read again over all clades: this panel's row set is wider than
@@ -136,6 +140,14 @@ def _(PANEL_MODEL, SELECTION, SPEC, TABLE_PATH, charts, mo, panels):
             spec=SPEC,
         ),
         spec=SPEC,
+    )
+    # The counts approach over the whole tree: one number, joined onto every
+    # clade, so it draws flat. `l455f_backgrounds.py` adds it the same way and
+    # for the same reason -- it is what this approach has to say when it is
+    # not handed a split, and against a panel about an effect that moves from
+    # clade to clade, a level is the answer.
+    LOOKUP["full_tree_effect"] = panels.pooled_counts_estimate(
+        POOLED_PATH, panels.LOOKUP_MUTATION
     )
 
     if len(LOOKUP):
@@ -156,9 +168,18 @@ def _(PANEL_MODEL, SELECTION, SPEC, TABLE_PATH, charts, mo, panels):
             # "per-clade counts", matching `charts.Y_AXIS_TITLE` on panels B
             # and D: this panel's whole point is that the estimate moves from
             # clade to clade, so the series cannot be called just "counts".
-            series_labels={"delta_fitness": "per-clade counts", "log_sf": "DASM"},
-            series_colors=(charts.COUNTS_GREY, charts.DASM_PURPLE),
-            series_shapes=("circle", "triangle"),
+            # The three names, colours and shapes are
+            # `charts.APPROACH_SERIES`', which `fig:subsampling` panel D and
+            # `fig:l455f` panel B draw from too, so one approach is one
+            # colour and one marker throughout the paper.
+            value_columns=[column for _, column, _, _ in charts.APPROACH_SERIES],
+            series_labels={
+                column: label for label, column, _, _ in charts.APPROACH_SERIES
+            },
+            series_colors=[colour for _, _, colour, _ in charts.APPROACH_SERIES],
+            series_shapes=[shape for _, _, _, shape in charts.APPROACH_SERIES],
+            # The key leads with the DASM, and so does the stack.
+            stack_follows_key=True,
             title=(f"estimated per-clade fitness effect of {panels.LOOKUP_MUTATION}"),
             # **No shaded band.** The interval is computed and carried -- it
             # rides into the tooltip as `count_noise_p` and into the panel's
