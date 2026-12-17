@@ -47,9 +47,22 @@ gives the 61,508 / 6,834 the run manifest reports, and puts **28 of the 31 match
 
 Three caveats a reader of the antiGen row needs, none of which this file can fix:
 
-- **One member, not an ensemble.** 0.3.0 ships a ten-member CV ensemble at the 2023-01-01 cutoff, and this is a single member retrained at 2024-01-01 — the sibling run failed on an sm_120 kernel mismatch, so it is the only one that exists. It scores 0.5416 mean single-nucleotide Pearson *r* against the shipped ensemble's 0.5425. The antiGen row is a single-member point estimate and carries no error bar.
+- **One member, not an ensemble, and that costs about 0.016.** 0.3.0 ships a ten-member CV ensemble, but only at the 2023-01-01 cutoff (`antiGen/pretrained/sc2_2023-01-01/` is the only shipped arm); this is a single member retrained at 2024-01-01, and the sibling run failed on an sm_120 kernel mismatch, so it is the only one that exists. It is tempting to note that it scores 0.5416 mean single-nucleotide Pearson *r* against that ensemble's 0.5425 and call the difference negligible — but those two numbers differ in **two** ways, member count and cutoff, so the near-equality is two effects cancelling rather than evidence about either. Held at one cutoff, the shipped members score 0.5232 / 0.5262 / 0.5418 (min / median / max) against the ensemble's 0.5425, so ensembling is worth roughly +0.016 mean *r* over the median member and the member spread is about 0.019. The antiGen row is therefore a single-member point estimate with no error bar, and most likely **understates** a fully specified antiGen by about that much.
+- **The previous row was the undertrained one.** The run manifest records upstream's own `reproduce/slurm/train_valsel_seed.sh 2024-01-01` against a clean checkout at the release commit, with `EPOCHS=256` — the budget `REPRODUCE.md:167` records for the published 2023-01-01 arm. The checkpoint this replaces ran 16 epochs capped at 10,000 batches over a 143,066-record corpus, which is about 4.5 epochs. So the swap moves the comparator *onto* the authors' published recipe rather than off it, and a gain of 0.05 to 0.12 is unremarkable once that is seen: the old number was the anomaly.
 - **The epoch was chosen on the validation set it is reported on.** `antiGen/train.py:383` says so itself: `--val-mode random` yields no selection-free set. That bears on antiGen's own forecasting metrics, not on a correlation against a DMS the model never saw, but it is what `_best` in the filename means.
 - **The 0.3.0 reproduction has not been re-established.** `v0.3.0/reports/` holds a BA.2.86 score dump and a load check, not the recall-AUC agreement the earlier grid's write-up reported.
+
+**The fill does not account for the gain; it runs against it.** The swap changes two things at once — the checkpoint and the query, which is now gap-filled — so the two were separated by scoring the *old* checkpoint on the *filled* query, which its 22-token alphabet accepts. Single-nucleotide Pearson *r* for Delta / BA.1 / XBB.1.5 / KP.3.1.1:
+
+| | Delta | BA.1 | XBB.1.5 | KP.3.1.1 |
+|---|---:|---:|---:|---:|
+| old checkpoint, gapped query (what this replaces) | 0.3883 | 0.4702 | 0.4451 | 0.5251 |
+| old checkpoint, filled query | 0.3700 | 0.4052 | 0.4083 | 0.4729 |
+| new checkpoint, filled query | 0.4652 | 0.5187 | 0.5640 | 0.6185 |
+
+The fill costs the old checkpoint 0.018 to 0.065. Holding the query fixed at the filled string, the checkpoint alone is worth 0.095 to 0.156 — more than the end-to-end change. One caveat on the middle row: the filled string is out of the *old* corpus, which holds the gapped spelling, so part of that cost may be an out-of-sample penalty rather than a context penalty. Either way the fill cannot manufacture the gain.
+
+**Why a 24E background sits in a corpus cut at 2024-01-01**, when mat-pcp records no 24E sample collected before that date. The corpus carries no post-cutoff leakage — the maximum node date tracks every rung exactly, and is 2023.9986 at this one — so the matching record is a *reconstructed internal state* that the tree dates before the cutoff, not an observed pre-cutoff sample of a designated 24E genome. The two sources are counting different things: mat-pcp counts assigned samples, the corpus counts ancestral states.
 
 The checkpoint's own `cutoff` and `cutoff_years` fields read `1.0`. That is a stale default in the framework's config, **not** this model's cutoff: what sets the cutoff is the corpus the run was given, which is the one named above.
 

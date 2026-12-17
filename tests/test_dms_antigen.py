@@ -55,10 +55,11 @@ from dasm2.sequence.constants import AA_STR_SORTED
 
 #: The construct projections `config.yaml` points at, as
 #: ``dasm2-experiments`` #1962 records them: the number of deletion columns in
-#: each, and the sha256 of the whole string. **This is the only live guard on
-#: which background was scored** -- the clade founders carry no gaps at all, so
-#: a rule quietly repointed at them fails the first number here, and a
-#: projection rebuilt on a different deletion convention fails the second.
+#: each, and the sha256 of the whole string. With :data:`EXPECTED_FILLED`,
+#: **the only live guard on which background was scored** -- the clade founders
+#: carry no gaps at all, so a rule quietly repointed at them fails the first
+#: number here, and a projection rebuilt on a different deletion convention
+#: fails the second.
 EXPECTED_QUERIES = {
     "Delta": (
         2,
@@ -102,11 +103,22 @@ SCORED_HOMOLOG = "KP.3.1.1"
 #: push the coefficient *down*: a transposed axis and a founder background
 #: score near zero, and a one-site misjoin lands around +0.24. An upper bound
 #: would guard nothing and would fail on a better model or a cleaner release,
-#: which says nothing about correctness. Measured at +0.4095 when this landed,
-#: so the floor sits well below that and well above the misjoin.
+#: which says nothing about correctness. Measured at +0.4095 when this landed
+#: and +0.4918 under the 0.3.0 checkpoint, so the floor sits well below both
+#: and well above the misjoin.
 MINIMUM_SPEARMAN = 0.30
 
 _SPEC = lib.antigen_model()
+
+#: The corpus this checkpoint was trained on, derived from the configured
+#: cutoff so that repinning `config.yaml` repoints this check with it. Outside
+#: the repository and ~99 MB, so :func:`corpus_records` skips where it is
+#: unreadable and caches the read across the four homologs.
+TRAINING_CORPUS = (
+    _SPEC.checkout.parent
+    / f"v0.2.1-regen/rundir/output/sc2-{_SPEC.cutoff}"
+    / f"train/examples_{_SPEC.cutoff}_cur.txt"
+)
 
 #: The house convention: on the host that builds the figure a skip is itself
 #: the failure, because every check below that reaches the model or the assays
@@ -131,6 +143,8 @@ if REQUIRE_DATA:
         _absent.append("the DMS CSVs")
     if not (_SPEC.checkout / "antiGen").is_dir():
         _absent.append(f"the antiGen checkout at {_SPEC.checkout}")
+    if not TRAINING_CORPUS.is_file():
+        _absent.append(f"antiGen's training corpus at {TRAINING_CORPUS}")
     if _absent:
         raise RuntimeError(
             f"VIRAL_DASM_REQUIRE_DATA=1 but {' and '.join(_absent)} "
@@ -217,11 +231,13 @@ def test_a_zero_probability_is_refused_rather_than_logged():
 
 
 def test_the_committed_queries_are_the_construct_projections_they_claim():
-    """Trap 1's only live guard: the gap count and the hash of what is scored.
+    """Trap 1's first guard: the gap count and the hash of what is committed.
 
     The founders carry no gaps, so a rule repointed at them fails the first
     number. Checked on the committed FASTA rather than on the issue that
     recorded the hashes, so a re-exported file has to still be the same string.
+    The string the model is *scored* on is the fill of this one, which
+    `test_the_filled_queries_are_the_strings_the_manifest_will_declare` pins.
     """
     parents = dms_antigen.read_parents(_SPEC.parents)
     assert sorted(parents) == sorted(lib.dms_homologs())
@@ -234,18 +250,24 @@ def test_the_committed_queries_are_the_construct_projections_they_claim():
 
 
 @needs_dms
-def test_the_manifest_declares_the_filled_string_the_model_was_handed():
+def test_the_filled_queries_are_the_strings_the_manifest_will_declare(
+    filled_queries,
+):
     """The second half of trap 1, now that the committed string is not scored.
 
     `antigen_scores` declares ``sequence_sha256(filled)``, so the digest a
     reader checks is the filled query's. Pinned here against the same numbers
     `data/antigen/PROVENANCE.md` tabulates, and checked to be gap-free and in
     frame, which is what `score_batch` requires of it.
+
+    This pins the string, not the declaring. That `antigen_scores` declares
+    *this* string rather than the committed one is held by
+    `test_antigen_clears_the_band_the_issue_predicted`, which runs the real
+    function: `write_scores` refuses a manifest whose declared sequence
+    disagrees with the frame's ``parent_aa``.
     """
-    reference = founder_aa_sequence(dms_antigen.REFERENCE_CLADE, GENE)
-    parents = dms_antigen.read_parents(_SPEC.parents)
     for homolog, digest in EXPECTED_FILLED.items():
-        filled = dms_antigen.fill_gaps(parents[homolog], reference)
+        filled = filled_queries[homolog]
         assert len(filled) == 1273
         assert "-" not in filled
         assert dms_models.sequence_sha256(filled) == digest
@@ -411,17 +433,6 @@ def test_antigen_clears_the_band_the_issue_predicted():
     )
 
 
-#: The corpus this checkpoint was trained on, derived from the configured
-#: cutoff so that repinning `config.yaml` repoints this check with it. Outside
-#: the repository and ~99 MB, so the test that reads it skips where it is
-#: unreadable and caches the read for the four homologs.
-TRAINING_CORPUS = (
-    _SPEC.checkout.parent
-    / f"v0.2.1-regen/rundir/output/sc2-{_SPEC.cutoff}"
-    / f"train/examples_{_SPEC.cutoff}_cur.txt"
-)
-
-
 @pytest.fixture(scope="module")
 def corpus_records():
     """antiGen's training examples for this cutoff, split into records.
@@ -499,10 +510,30 @@ def test_fill_gaps_takes_the_reference_residue_at_every_gap():
     """The fill is positional, and leaves everything else alone."""
     assert dms_antigen.fill_gaps("A-C-E", "VWXYZ") == "AWCYE"
     assert dms_antigen.fill_gaps("ACE", "VWX") == "ACE"
+    # A gap in the reference is only a problem where the query gaps too, so
+    # this must pass: rejecting any `-` in the reference would be wrong.
+    assert dms_antigen.fill_gaps("AC", "A-") == "AC"
     with pytest.raises(ValueError, match="length mismatch"):
         dms_antigen.fill_gaps("AC", "ACE")
     with pytest.raises(ValueError, match="carries a gap"):
         dms_antigen.fill_gaps("A-C", "A-C")
+
+
+def test_the_reference_clade_is_the_one_the_config_points_at():
+    """`REFERENCE_CLADE` and `config.yaml`'s reference FASTA cannot drift apart.
+
+    The constant's comment says the two "should be visibly the same choice",
+    which nothing otherwise enforces: repointing `reference_sequence_file` at
+    another founder would leave `fill_gaps` filling from 19A with no
+    disagreement anywhere. Asserted against the configured path's stem.
+    """
+    reference_file = lib.mat_pcp_path("reference_sequence_file")
+    assert reference_file.stem == dms_antigen.REFERENCE_CLADE, (
+        f"`config.yaml` points at {reference_file.name} while "
+        f"`dms_antigen.REFERENCE_CLADE` is {dms_antigen.REFERENCE_CLADE!r}; "
+        f"the fill would come from a different founder than the one the rest "
+        f"of the pipeline calls the reference"
+    )
 
 
 @needs_dms
@@ -518,17 +549,22 @@ def test_the_ancestor_fill_and_the_reference_fill_are_the_same_string():
     did substitute would fail here instead of handing the model a background
     the virus never had.
     """
-    disagreeing = {"-": 0}
     reference = founder_aa_sequence(dms_antigen.REFERENCE_CLADE, GENE)
+    parents = dms_antigen.read_parents(_SPEC.parents)
+    total_gaps = 0
     for homolog in lib.dms_homologs():
-        query = dms_antigen.read_parents(_SPEC.parents)[homolog]
+        query = parents[homolog]
         founder = founder_aa_sequence(lib.dms_dataset(homolog).clade, GENE)
         dms_antigen.assert_ancestor_fill_agrees(query, reference, founder)
-        disagreeing["-"] += query.count("-")
-    assert disagreeing["-"] == 21, (
-        f"the four projections carry {disagreeing['-']} deletion columns "
-        f"between them, not 21, so this test is no longer checking the set "
-        f"of columns the fill touches"
+        total_gaps += query.count("-")
+    # Read off :data:`EXPECTED_QUERIES` rather than restated, so a re-projection
+    # is one edit there and not two. The guard is that there are gap columns to
+    # check at all: a projection that lost them would pass the loop vacuously.
+    expected = sum(gaps for gaps, _ in EXPECTED_QUERIES.values())
+    assert total_gaps == expected > 0, (
+        f"the four projections carry {total_gaps} deletion columns between "
+        f"them against the {expected} `EXPECTED_QUERIES` pins, so this test "
+        f"is no longer checking the set of columns the fill touches"
     )
 
 
@@ -536,5 +572,9 @@ def test_the_ancestor_fill_check_catches_a_substituted_column():
     """A founder that *differs* at a gap column is refused, not filled over."""
     with pytest.raises(ValueError, match="no longer be filling from the ancestor"):
         dms_antigen.assert_ancestor_fill_agrees("A-C", "AWC", "AYC")
+    # Two gap columns with only the second disagreeing, so an implementation
+    # that stops at the first gap it finds fails here.
+    with pytest.raises(ValueError, match="site 3"):
+        dms_antigen.assert_ancestor_fill_agrees("A--C", "AWYC", "AWZC")
     # And agreement at the gap column passes, whatever the rest does.
     dms_antigen.assert_ancestor_fill_agrees("A-C", "AWC", "QWZ")

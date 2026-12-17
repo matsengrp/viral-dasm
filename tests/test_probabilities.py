@@ -207,12 +207,14 @@ def test_panel_b_shows_the_ordering_the_figure_claims(bars: pd.DataFrame):
 
     **The two probabilities are deliberately not ordered against each other.**
     This asserted ``dasm_prob >= antigen`` when the antiGen arm was a model
-    trained at the 5.939 rung of the authors' grid; under the 0.3.0 checkpoint
-    retrained at the 2024-01-01 cutoff the comparison reverses on all four
-    backgrounds, by 0.003 to 0.034. Neither direction is the figure's point,
-    and both are a margin thin enough to turn on which antiGen checkpoint is
-    pinned -- so pinning either would make this test a tripwire on the
-    comparator rather than on the claim.
+    trained at the 5.939 rung of the authors' grid for about 4.5 epochs; under
+    the 0.3.0 checkpoint retrained at the 2024-01-01 cutoff on the authors' own
+    256-epoch recipe the comparison goes the other way on all four backgrounds
+    -- by 0.034, 0.040 and 0.034 on Delta, BA.1 and XBB.1.5, but by 0.005 on
+    KP.3.1.1, which is inside the spread across antiGen's own ensemble members.
+    Neither direction is the figure's point, and the margin is thin enough to
+    turn on which antiGen checkpoint is pinned, so asserting either would make
+    this test a tripwire on the comparator rather than on the claim.
     """
     for homolog in lib.dms_homologs():
         group = bars[bars["homolog"] == homolog].set_index("predictor")["pearson_r"]

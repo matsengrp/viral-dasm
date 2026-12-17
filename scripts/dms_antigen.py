@@ -94,11 +94,13 @@ def antigen_columns(alphabet: str) -> tuple[int, ...]:
     """For each residue of ``AA_STR_SORTED``, its column in antiGen's alphabet.
 
     Spelled out rather than assumed to be the identity. It *is* the identity
-    today -- antiGen's alphabet is ``ACDEFGHIKLMNPQRSTVWY*-`` and this
-    repository's twenty are its first twenty -- and that is exactly why it is
-    written down: a reordered alphabet on either side would transpose every
-    lookup while passing every row count, key check and hash the contract
-    makes, and arrive as a correlation of the wrong magnitude.
+    today -- this checkpoint's alphabet is ``ACDEFGHIKLMNPQRSTVWY``, exactly
+    this repository's twenty -- and that is exactly why it is written down: a
+    reordered alphabet on either side would transpose every lookup while
+    passing every row count, key check and hash the contract makes, and arrive
+    as a correlation of the wrong magnitude. The alphabet has already moved
+    once, from the 22 tokens the previous checkpoint carried to these twenty,
+    which is the kind of drift this guards against.
 
     Raises:
         ValueError: If the model's alphabet omits a standard residue, which
@@ -147,8 +149,7 @@ def fill_gaps(query: str, reference: str) -> str:
 
     **Required, not a convention.** This checkpoint's alphabet is the twenty
     standard residues, so ``score_batch`` raises ``KeyError: '-'`` on a query
-    that carries one; the model the paper used before it carried ``-`` as a
-    token and read the projection as it stood.
+    that carries one.
 
     What to fill with is the authors' call, not ours: ``TUTORIAL.md`` tells a
     user to fill from a recent ancestor. Here that choice collapses, because at
@@ -263,12 +264,12 @@ def cell_scores(
 
     Raises:
         ValueError: If a cell's probability is zero, which ``log`` would turn
-            into ``-inf``. ``score_batch`` zeroes the wild-type residue at each
-            position, and the ``*`` and ``-`` columns under
-            :data:`DROP_GAP_STOP`, and nothing else -- so this fires only if a
-            measured cell's mutant residue is the query's own residue there,
-            which would mean the parent the model read and the parent the
-            contract supplies have come apart.
+            into ``-inf``. Under this checkpoint's twenty-token alphabet
+            ``score_batch`` zeroes the wild-type residue at each position and
+            nothing else -- so this fires only if a measured cell's mutant
+            residue is the query's own residue there, which would mean the
+            parent the model read and the parent the contract supplies have
+            come apart.
     """
     rows = sites - 1
     cols = np.array([columns[AA_STR_TO_IDX[aa]] for aa in mutants])
@@ -286,7 +287,13 @@ def cell_scores(
 
 
 def antigen_scores(homolog: str) -> tuple[pd.DataFrame, dms_models.Manifest, str]:
-    """antiGen's ``log p`` for every cell one homolog's assay measured."""
+    """antiGen's ``log p`` for every cell one homolog's assay measured.
+
+    Returns:
+        ``(frame, manifest, sequence)``, where ``sequence`` is the **filled**
+        query -- the string the model was handed and the one the manifest's
+        digest declares, not the gapped projection the FASTA carries.
+    """
     spec = antigen_model()
     for label, path, pinned in (
         ("checkpoint", spec.checkpoint, spec.checkpoint_md5),
@@ -312,10 +319,12 @@ def antigen_scores(homolog: str) -> tuple[pd.DataFrame, dms_models.Manifest, str
 
     reference = founders.founder_aa_sequence(REFERENCE_CLADE, lib.GENE)
     clade = dms_dataset(homolog).clade
+    # Fill first: its length check is the one that explains a frame mismatch,
+    # and indexing the founder before it would raise a bare `IndexError`.
+    filled = fill_gaps(query, reference)
     assert_ancestor_fill_agrees(
         query, reference, founders.founder_aa_sequence(clade, lib.GENE)
     )
-    filled = fill_gaps(query, reference)
 
     cells, _ = dms_models.homolog_cells(homolog)
     probs, alphabet = substitution_probabilities(spec.checkout, spec.checkpoint, filled)
