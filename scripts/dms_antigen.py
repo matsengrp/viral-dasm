@@ -17,14 +17,19 @@ does not assume a mutation model.
 **The background is the construct, not the clade founder.** The other
 predictors score against the clade founder, which is the frame they were
 trained in. antiGen is fed the WH1 projection of the sequence each assay
-actually expressed, carrying the deletions the lineage really has -- BA.1's
-founder presents ``H69 V70``, ``G142 V143 Y144`` and ``N211`` where the virus
-has none. The two declarations differ at 3 / 8 / 6 / 11 columns (Delta /
-BA.1 / XBB.1.5 / KP.3.1.1) and ``load_dms`` has already dropped every one, so
-this moves no measured cell: it moves only
-what the transformer conditions on. Nothing in the predictor contract can tell
-the two apart, which is why the gap count is asserted here and the sequence's
-sha256 is what the manifest declares.
+actually expressed. What makes that the right background here is not the
+deletions -- see :func:`fill_gaps`, which fills them -- but the training
+corpus: the filled projection occurs verbatim in the examples this checkpoint
+was trained on, and the clade founder does not. Under a founder query KP.3.1.1
+matches no record at any rung of the authors' grid, so taking it would give up
+the in-sample property this checkpoint's cutoff was chosen for.
+
+After the fill the two declarations differ at only 1 / 2 / 2 / 2 columns
+(Delta / BA.1 / XBB.1.5 / KP.3.1.1), down from 3 / 8 / 6 / 11, and ``load_dms``
+has already dropped every measured cell at a disagreeing column -- so this
+moves no measured cell: it moves only what the transformer conditions on.
+Nothing in the predictor contract can tell the two apart, which is why the
+sequence's sha256 is what the manifest declares.
 """
 
 from __future__ import annotations
@@ -46,6 +51,7 @@ assert_dasm2_is_this_repo()
 
 import dms
 import dms_models
+import founders
 import numpy as np
 import pandas as pd
 
@@ -59,19 +65,29 @@ ANTIGEN = "antigen"
 #: `antiGen/infer.py` takes CUDA whenever a GPU is visible, and this rule runs
 #: beside training jobs that own the cards -- `scripts/gpu_slot.py` hands those
 #: out and the figure rules hold no slot. The whole pass is a few seconds of CPU
-#: work on three 1,273-residue queries, so there is nothing to win by asking.
+#: work on four 1,273-residue queries, so there is nothing to win by asking.
 DEVICE = "cpu"
 
 #: Zero the stop and gap columns and renormalise, as `antiGen/infer.py`'s
-#: ``--drop-gap-stop`` does. **A renormalisation, not a filter**: it cannot
-#: change which cells are scored, because no measured cell asks for ``*`` or
-#: ``-``, but it shifts every ``log p`` by a constant per query (+0.040 /
-#: +0.026 / +0.041 nats on BA.1 / XBB.1.5 / KP.3.1.1). A correlation cannot see
-#: that; a reported ``log p`` can, so the flag is pinned rather than left to a
-#: caller. On is the right side of the choice: a DMS measures substitutions, and
-#: leaving probability mass on deletions and stops would put this column on a
-#: different normalisation from the quantity it is compared against.
+#: ``--drop-gap-stop`` does. **Under this checkpoint it is a no-op**, and
+#: structurally so: 0.3.0's alphabet is the twenty standard residues, and
+#: ``score_batch`` guards the branch with ``if tok in aa_to_idx``, so there is
+#: no column for it to zero. Measured max ``|delta log p|`` across all four
+#: queries is exactly ``0.000e+00``.
+#:
+#: Pinned ``True`` rather than dropped, for two reasons. It keeps this call
+#: identical to the one `antiGen-infer` makes, so a reader comparing the two
+#: finds no difference to explain. And it is the right side of the choice if a
+#: later checkpoint carries ``*`` or ``-`` again: a DMS measures substitutions,
+#: and leaving probability mass on deletions and stops would put this column on
+#: a different normalisation from the quantity it is compared against.
 DROP_GAP_STOP = True
+
+#: The clade whose founder is the Wuhan-Hu-1 reference, which is what
+#: :func:`fill_gaps` fills from. Named here rather than spelled at the call
+#: site because `config.yaml`'s ``reference_sequence_file`` points at this same
+#: founder, and the two should be visibly the same choice.
+REFERENCE_CLADE = "19A"
 
 
 def antigen_columns(alphabet: str) -> tuple[int, ...]:
@@ -105,7 +121,7 @@ def read_parents(path: Path) -> dict[str, str]:
     ones. ``founders.py`` is not a candidate at all: it reads *nucleotide*
     FASTAs and translates them, so it never sees a file like this one. And
     ``dasm2.io.read_fasta_first_sequence`` returns only the first record, while
-    this file carries three. What is left is a multi-record amino-acid read
+    this file carries four. What is left is a multi-record amino-acid read
     whose sequences carry ``-`` columns on purpose -- they are projections of a
     construct onto WH1 coordinates, where a deletion is a column rather than a
     missing residue.
@@ -124,6 +140,77 @@ def read_parents(path: Path) -> dict[str, str]:
     if name is not None:
         sequences[name] = "".join(chunks)
     return sequences
+
+
+def fill_gaps(query: str, reference: str) -> str:
+    """The query with its deletion columns filled from a reference residue.
+
+    **Required, not a convention.** This checkpoint's alphabet is the twenty
+    standard residues, so ``score_batch`` raises ``KeyError: '-'`` on a query
+    that carries one; the model the paper used before it carried ``-`` as a
+    token and read the projection as it stood.
+
+    What to fill with is the authors' call, not ours: ``TUTORIAL.md`` tells a
+    user to fill from a recent ancestor. Here that choice collapses, because at
+    every one of the 21 gap columns across the four parents the homolog's own
+    clade founder carries exactly the Wuhan-Hu-1 residue -- a deletion is a
+    column the lineage lost, not one it changed. So reference fill and ancestor
+    fill are the same string, and :func:`assert_ancestor_fill_agrees` asserts
+    that rather than leaving it to be believed.
+
+    No measured cell sits at a filled column: ``load_dms`` has already dropped
+    every cell whose site the construct deleted. The fill moves only the
+    1,273-residue context the transformer conditions on.
+
+    Raises:
+        ValueError: If the two strings differ in length, or if the reference
+            carries a gap at a column the query also gaps -- either of which
+            would leave a ``-`` in the string handed to the model.
+    """
+    if len(query) != len(reference):
+        raise ValueError(
+            f"the query is {len(query)} residues and the reference "
+            f"{len(reference)}; both are WH1 projections, so a length "
+            f"mismatch means one of the two frames moved"
+        )
+    filled = "".join(
+        residue if residue != "-" else fill for residue, fill in zip(query, reference)
+    )
+    if "-" in filled:
+        columns = [index + 1 for index, aa in enumerate(filled) if aa == "-"]
+        raise ValueError(
+            f"the reference carries a gap at {columns}, so the filled query "
+            f"still does; antiGen's alphabet has no column for it"
+        )
+    return filled
+
+
+def assert_ancestor_fill_agrees(query: str, reference: str, founder: str) -> None:
+    """At every gap column, the clade founder carries the reference residue.
+
+    The claim :func:`fill_gaps` rests on, checked against the two sequences
+    rather than argued. If a lineage ever did *change* a residue at a column it
+    elsewhere deletes, filling from the reference would hand the model a
+    background the virus never had, and nothing downstream could tell: the
+    manifest would declare the filled string's digest and the correlation would
+    move by an amount no test pins.
+
+    Raises:
+        ValueError: If any gap column's founder residue differs from the
+            reference's, which means the fill is no longer the ancestor fill.
+    """
+    disagree = [
+        (index + 1, founder[index], reference[index])
+        for index, residue in enumerate(query)
+        if residue == "-" and founder[index] != reference[index]
+    ]
+    if disagree:
+        raise ValueError(
+            f"the clade founder and the reference disagree at {len(disagree)} "
+            f"gap columns, e.g. site {disagree[0][0]}: founder "
+            f"{disagree[0][1]!r} against reference {disagree[0][2]!r}. Filling "
+            f"from the reference would no longer be filling from the ancestor."
+        )
 
 
 def substitution_probabilities(checkout: Path, checkpoint: Path, query: str):
@@ -223,8 +310,15 @@ def antigen_scores(homolog: str) -> tuple[pd.DataFrame, dms_models.Manifest, str
             f"{sorted(parents)}"
         ) from None
 
+    reference = founders.founder_aa_sequence(REFERENCE_CLADE, lib.GENE)
+    clade = dms_dataset(homolog).clade
+    assert_ancestor_fill_agrees(
+        query, reference, founders.founder_aa_sequence(clade, lib.GENE)
+    )
+    filled = fill_gaps(query, reference)
+
     cells, _ = dms_models.homolog_cells(homolog)
-    probs, alphabet = substitution_probabilities(spec.checkout, spec.checkpoint, query)
+    probs, alphabet = substitution_probabilities(spec.checkout, spec.checkpoint, filled)
     columns = antigen_columns(alphabet)
     scores = cell_scores(
         probs, columns, cells["aa_site"].to_numpy(), cells["mutant_aa"]
@@ -236,18 +330,18 @@ def antigen_scores(homolog: str) -> tuple[pd.DataFrame, dms_models.Manifest, str
         strata=dms.STRATA,
         frame=(
             f"WH1 projection of the construct {homolog}'s assay expressed, "
-            f"carrying {query.count('-')} deletion columns, **not** the "
-            f"{dms_dataset(homolog).clade} clade founder the other "
-            f"predictors score against; scored by antiGen "
-            f"{spec.checkpoint.name} (md5 {spec.checkpoint_md5}) at the time "
-            f"cutoff {spec.cutoff} from the checkout at {spec.checkout}, "
-            f"--drop-gap-stop on, on {DEVICE}; log of a "
+            f"gap-filled from the {REFERENCE_CLADE} (Wuhan-Hu-1) reference at "
+            f"{query.count('-')} columns, **not** the {clade} clade founder "
+            f"the other predictors score against; scored by antiGen "
+            f"{spec.checkpoint.name} (md5 {spec.checkpoint_md5}) trained "
+            f"through the {spec.cutoff} cutoff, from the checkout at "
+            f"{spec.checkout}, --drop-gap-stop on, on {DEVICE}; log of a "
             f"whole-sequence probability over mutation events, not a selection "
             f"factor"
         ),
-        input_sequence_sha256=dms_models.sequence_sha256(query),
+        input_sequence_sha256=dms_models.sequence_sha256(filled),
     )
-    return frame[list(dms_models.PREDICTOR_COLUMNS)], manifest, query
+    return frame[list(dms_models.PREDICTOR_COLUMNS)], manifest, filled
 
 
 def main() -> None:

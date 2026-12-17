@@ -11,11 +11,19 @@ sequence agrees with ``parent_aa`` either way. And the probability map can be
 un-normalised, which moves every score by a constant and so is invisible to a
 correlation but not to a reported ``log p``.
 
-So the guards are a value assertion on the lookup, the query's gap count and
-sha256, and the map's sum. The last is also what makes the choice of background
-safe rather than lucky: the invariant that no measured cell sits at a column
-where founder and construct differ is asserted here, per homolog, rather than
-taken from the issue that found it.
+So the guards are a value assertion on the lookup, the committed query's gap
+count and sha256 together with the sha256 of the filled string the model is
+actually handed, and the map's sum. The last is also what makes the choice of
+background safe rather than lucky: the invariant that no measured cell sits at
+a column where founder and construct differ is asserted here, per homolog,
+rather than taken from the issue that found it.
+
+The fill is why there are two digests rather than one. This checkpoint's
+alphabet is the twenty standard residues, so the committed projections cannot
+be fed to it as they stand; `dms_antigen.fill_gaps` fills their deletion
+columns from the Wuhan-Hu-1 reference. The gap count still guards the committed
+file against a rule repointed at a founder, and the filled digest guards what
+the manifest declares.
 """
 
 from __future__ import annotations
@@ -43,6 +51,8 @@ import dms_published
 from founders import founder_aa_sequence
 from lib import GENE
 
+from dasm2.sequence.constants import AA_STR_SORTED
+
 #: The construct projections `config.yaml` points at, as
 #: ``dasm2-experiments`` #1962 records them: the number of deletion columns in
 #: each, and the sha256 of the whole string. **This is the only live guard on
@@ -66,6 +76,18 @@ EXPECTED_QUERIES = {
         9,
         "de144a5e5047addeb4d788aae2dc3fffc07cf66a767106d61c12b7dc2c01818d",
     ),
+}
+
+#: The sha256 of each **filled** query -- what `dms_antigen.antigen_scores`
+#: hands the model and what its manifest declares. Pinned separately from
+#: :data:`EXPECTED_QUERIES` rather than derived from it at assert time, so a
+#: change to :func:`dms_antigen.fill_gaps` that still produced a gap-free
+#: string of the right length would have to move a number here.
+EXPECTED_FILLED = {
+    "Delta": "9dd4bb92fb78bc9f43288444c608592e4c74e13a465ecf90b6292d706b5a6582",
+    "BA.1": "3e85b86b20fc14594b39a54df4672e8dfaa5367117c4e9d62efa6212749d998f",
+    "XBB.1.5": "8c8e0a486ad24a0598776b4d2f8ce2ce142d4dfc2c4f10e0e6e175d6293b9cde",
+    "KP.3.1.1": "36eeec0750e96db1ecbe7b534bfff95b2cea66d384087db6d28899eac6c6bf6f",
 }
 
 #: The homolog the slow checks run on, and the one `scripts/panel_spec.py`
@@ -119,9 +141,31 @@ if REQUIRE_DATA:
 
 
 @pytest.fixture(scope="module")
-def scored():
-    """One real forward pass, shared. Loading the model costs about 20 seconds."""
-    query = dms_antigen.read_parents(_SPEC.parents)[SCORED_HOMOLOG]
+def filled_queries():
+    """Every committed projection, gap-filled as the pipeline fills it.
+
+    Needs the clade founders, so it is gated the way everything else that
+    reaches mat-pcp is. The fill is the pipeline's, not a restatement: a test
+    that filled from its own reference would pass against a
+    :func:`dms_antigen.fill_gaps` that had stopped doing this.
+    """
+    reference = founder_aa_sequence(dms_antigen.REFERENCE_CLADE, GENE)
+    parents = dms_antigen.read_parents(_SPEC.parents)
+    return {
+        homolog: dms_antigen.fill_gaps(query, reference)
+        for homolog, query in parents.items()
+    }
+
+
+@pytest.fixture(scope="module")
+def scored(filled_queries):
+    """One real forward pass, shared. Loading the model costs about 20 seconds.
+
+    On the **filled** query, because that is what the pipeline scores: this
+    checkpoint's alphabet has no ``-`` column, so the committed string as it
+    stands raises ``KeyError`` inside ``score_batch``.
+    """
+    query = filled_queries[SCORED_HOMOLOG]
     probs, alphabet = dms_antigen.substitution_probabilities(
         _SPEC.checkout, _SPEC.checkpoint, query
     )
@@ -186,8 +230,25 @@ def test_the_committed_queries_are_the_construct_projections_they_claim():
         assert len(query) == 1273
         assert query.count("-") == gaps
         assert hashlib.sha256(query.encode()).hexdigest() == digest
-        # And the manifest declares that same string, not the founder.
-        assert dms_models.sequence_sha256(query) == digest
+    assert sorted(EXPECTED_FILLED) == sorted(EXPECTED_QUERIES)
+
+
+@needs_dms
+def test_the_manifest_declares_the_filled_string_the_model_was_handed():
+    """The second half of trap 1, now that the committed string is not scored.
+
+    `antigen_scores` declares ``sequence_sha256(filled)``, so the digest a
+    reader checks is the filled query's. Pinned here against the same numbers
+    `data/antigen/PROVENANCE.md` tabulates, and checked to be gap-free and in
+    frame, which is what `score_batch` requires of it.
+    """
+    reference = founder_aa_sequence(dms_antigen.REFERENCE_CLADE, GENE)
+    parents = dms_antigen.read_parents(_SPEC.parents)
+    for homolog, digest in EXPECTED_FILLED.items():
+        filled = dms_antigen.fill_gaps(parents[homolog], reference)
+        assert len(filled) == 1273
+        assert "-" not in filled
+        assert dms_models.sequence_sha256(filled) == digest
 
 
 @needs_dms
@@ -225,6 +286,7 @@ def test_no_measured_cell_sits_where_founder_and_construct_disagree():
 
 
 @needs_antigen
+@needs_dms
 def test_the_zeroed_cell_at_each_position_is_the_querys_own_residue(scored):
     """The model's own output traces the query, which fixes the row axis.
 
@@ -235,10 +297,6 @@ def test_the_zeroed_cell_at_each_position_is_the_querys_own_residue(scored):
     mis-ordered alphabet at the same time: shift the rows by one, or permute
     the columns, and the zeroed residue stops matching the query almost
     everywhere.
-
-    The gap columns are excluded because `DROP_GAP_STOP` zeroes ``*`` and ``-``
-    at every position, so at a deletion column there is no wild-type zero to
-    find -- which is itself asserted, as the alternative.
     """
     probs, alphabet, query = scored
     for position, residue in enumerate(query):
@@ -246,18 +304,12 @@ def test_the_zeroed_cell_at_each_position_is_the_querys_own_residue(scored):
             alphabet[column]
             for column in range(len(alphabet))
             if probs[position, column] == 0.0
-        } - {"*", "-"}
-        if residue == "-":
-            assert not zeroed, (
-                f"position {position + 1} is a deletion in the query but the "
-                f"map zeroes {sorted(zeroed)} there"
-            )
-        else:
-            assert zeroed == {residue}, (
-                f"position {position + 1}: the map zeroes {sorted(zeroed)} but "
-                f"the query carries {residue!r}. The row axis and the query "
-                f"have come apart, which no row count or hash would catch."
-            )
+        }
+        assert zeroed == {residue}, (
+            f"position {position + 1}: the map zeroes {sorted(zeroed)} but "
+            f"the query carries {residue!r}. The row axis and the query "
+            f"have come apart, which no row count or hash would catch."
+        )
 
 
 @needs_dms
@@ -307,6 +359,7 @@ def test_the_published_wildtype_column_pins_the_site_numbering():
 
 
 @needs_antigen
+@needs_dms
 def test_the_probability_map_is_normalised_before_the_log(scored):
     """An un-normalised map shifts every ``log p`` by a constant.
 
@@ -314,13 +367,22 @@ def test_the_probability_map_is_normalised_before_the_log(scored):
     `scripts/dms_antigen.py` pins ``--drop-gap-stop``: that flag renormalises,
     and a reader comparing this column against another run's has to know which
     normalisation it is on.
+
+    Under this checkpoint the flag has nothing to drop, and that is asserted
+    here rather than left as a remark: the alphabet is exactly the twenty
+    standard residues, so there is no ``*`` or ``-`` column to carry mass. If a
+    later checkpoint brings either back, this fails and
+    `dms_antigen.DROP_GAP_STOP`'s docstring stops being true at the same
+    moment.
     """
     probs, alphabet, _ = scored
+    assert set(alphabet) == set(AA_STR_SORTED), (
+        f"the model's alphabet is {alphabet!r}, not the twenty standard "
+        f"residues; `DROP_GAP_STOP` is no longer a no-op and the filled query "
+        f"is no longer the only thing that can be fed to it"
+    )
     assert probs.shape == (1273, len(alphabet))
     assert probs.sum() == pytest.approx(1.0, abs=2e-7)
-    # The stop and gap columns carry no mass, which is what the flag does.
-    for token in ("*", "-"):
-        assert probs[:, alphabet.index(token)].sum() == 0.0
 
 
 @needs_antigen
@@ -349,66 +411,130 @@ def test_antigen_clears_the_band_the_issue_predicted():
     )
 
 
-@pytest.mark.parametrize("homolog", sorted(EXPECTED_QUERIES))
-def test_each_scored_parent_is_in_antigens_training_split(homolog: str):
-    """The reason this checkpoint is the grid's last cutoff and not another.
+#: The corpus this checkpoint was trained on, derived from the configured
+#: cutoff so that repinning `config.yaml` repoints this check with it. Outside
+#: the repository and ~99 MB, so the test that reads it skips where it is
+#: unreadable and caches the read for the four homologs.
+TRAINING_CORPUS = (
+    _SPEC.checkout.parent
+    / f"v0.2.1-regen/rundir/output/sc2-{_SPEC.cutoff}"
+    / f"train/examples_{_SPEC.cutoff}_cur.txt"
+)
 
-    antiGen's grid trains one model per time cutoff on the branches whose
-    parent node predates it, so an earlier cutoff would score a DMS parent the
-    model never saw. The last rung was chosen because every one of them is in
-    sample, and in the *training* split rather than the held-out one. Read out
-    of the authors' own dumped examples, which are not carried here, so this
-    skips where they are unreadable -- and the sequence it looks for is the one
-    :data:`EXPECTED_QUERIES` pins, so it cannot pass against a different string.
 
-    **One node or several, as long as every one of them trained.** This asked
-    for exactly one occurrence while the roster was three Omicron-era parents,
-    each of which happened to be a unique reconstructed state. Delta's is not:
-    six nodes carry that spike protein, differing elsewhere in the genome. The
-    property the comparison needs is that the string antiGen is fed is one it
-    trained on, and antiGen scores a sequence rather than a node, so a parent
-    the tree reaches by several routes is in sample at least as firmly as one
-    it reaches by a single route. What would be a defect is a parent that is
-    in the examples but held out, or one whose node contributes no gradient --
-    and both are still checked, now on *every* occurrence rather than the only
-    one. A parent found nowhere remains a hard failure.
+@pytest.fixture(scope="module")
+def corpus_records():
+    """antiGen's training examples for this cutoff, split into records.
+
+    Split on the line, not the substring: ``PARENT_EXAMPLE_ID: `` ends with
+    ``EXAMPLE_ID: ``, so splitting on the bare token cuts every record in two
+    and the "block" a sequence lands in spans into the record after it.
     """
-    examples = (
-        _SPEC.checkout.parent
-        / "examples/output_sc2_grid/cutoff_5.939/examples_cutoff_5.93893.txt"
-    )
-    if not examples.is_file():
-        pytest.skip(f"antiGen's dumped examples are not readable at {examples}")
-
-    query = dms_antigen.read_parents(_SPEC.parents)[homolog]
-
-    # Split on the line, not the substring: `PARENT_EXAMPLE_ID: ` ends with
-    # `EXAMPLE_ID: `, so splitting on the bare token cuts every record in two
-    # and the "block" a sequence lands in spans into the record after it.
+    if not TRAINING_CORPUS.is_file():
+        pytest.skip(f"antiGen's training corpus is not readable at {TRAINING_CORPUS}")
     records, current = [], []
-    for line in examples.read_text().splitlines():
+    for line in TRAINING_CORPUS.read_text().splitlines():
         if line.startswith("EXAMPLE_ID:") and current:
             records.append("\n".join(current))
             current = []
         current.append(line)
     if current:
         records.append("\n".join(current))
+    return records
 
-    hits = [record for record in records if f"\n{query}\n" in record]
+
+@needs_dms
+@pytest.mark.parametrize("homolog", sorted(EXPECTED_QUERIES))
+def test_each_scored_parent_is_in_antigens_training_corpus(
+    homolog: str, filled_queries, corpus_records
+):
+    """The reason this checkpoint's cutoff is 2024-01-01 and not another.
+
+    antiGen trains one model per time cutoff on the branches whose parent node
+    predates it, so an earlier cutoff would score a DMS parent the model never
+    saw. 2024-01-01 was chosen because every one of them occurs at that rung
+    and KP.3.1.1 occurs at no other. The sequence looked for is the filled
+    query :data:`EXPECTED_FILLED` pins, which is the string the model is
+    handed, so this cannot pass against a different one.
+
+    **Occurrence and a live node, not a per-occurrence training label.** The
+    corpus this replaced carried its own ``TRAINING`` / ``TESTING`` labels and
+    this test held both conditions on every occurrence. The 0.3.0 corpus
+    carries no labels at all -- the 90/10 split happens inside
+    ``antiGen/train.py`` at training time, from a seeded ``Generator`` over the
+    records in file order. Reproducing that draw inside pytest would assert a
+    property of someone else's training script and break on any change to
+    ``split_examples``, so the split assignment is recorded once in
+    `data/antigen/PROVENANCE.md` with the command that produced it, and what
+    stays here is the half that catches the real regression: a parent this
+    checkpoint never saw. Do not restore the per-occurrence rule without a
+    corpus that labels its own records.
+
+    **One node or several.** Delta's spike is carried by many nodes that differ
+    elsewhere in the genome; antiGen scores a sequence rather than a node, so a
+    parent the tree reaches by several routes is in sample at least as firmly
+    as one it reaches by a single route. A parent found nowhere is a hard
+    failure.
+    """
+    query = filled_queries[homolog]
+    assert hashlib.sha256(query.encode()).hexdigest() == EXPECTED_FILLED[homolog]
+
+    hits = [record for record in corpus_records if f"\n{query}\n" in record]
     assert hits, (
-        f"{homolog}'s scored parent occurs nowhere in antiGen's examples, so "
-        f"the table would report a sequence this checkpoint never saw"
+        f"{homolog}'s scored parent occurs nowhere in antiGen's training "
+        f"corpus for the {_SPEC.cutoff} cutoff, so the table would report a "
+        f"sequence this checkpoint never saw"
     )
-    for record in hits:
-        identifier = record.splitlines()[0].split(":", 1)[1].strip()
-        assert "\nTRAINING\n" in record, (
-            f"{homolog}'s scored parent is at example {identifier}, which is "
-            f"in the examples but not in the training split, so the table "
-            f"would report a held-out sequence"
-        )
-        children = record.split("MUTATIONS_TO_CHILDREN:\n")[1].strip()
-        assert children, (
-            f"{homolog}'s scored parent at example {identifier} carries no "
-            f"mutations to children, so antiGen's `ignore_dead_ends` drops it "
-            f"and the node contributes no gradient however it is labelled"
-        )
+    assert any(
+        record.split("MUTATIONS_TO_CHILDREN:\n")[1].strip() for record in hits
+    ), (
+        f"{homolog}'s scored parent occurs {len(hits)} times and every "
+        f"occurrence carries no mutations to children, so antiGen's "
+        f"`ignore_dead_ends` drops them all and the node contributes no "
+        f"gradient however the split fell"
+    )
+
+
+def test_fill_gaps_takes_the_reference_residue_at_every_gap():
+    """The fill is positional, and leaves everything else alone."""
+    assert dms_antigen.fill_gaps("A-C-E", "VWXYZ") == "AWCYE"
+    assert dms_antigen.fill_gaps("ACE", "VWX") == "ACE"
+    with pytest.raises(ValueError, match="length mismatch"):
+        dms_antigen.fill_gaps("AC", "ACE")
+    with pytest.raises(ValueError, match="carries a gap"):
+        dms_antigen.fill_gaps("A-C", "A-C")
+
+
+@needs_dms
+def test_the_ancestor_fill_and_the_reference_fill_are_the_same_string():
+    """What makes filling from Wuhan-Hu-1 the authors' own recipe.
+
+    ``TUTORIAL.md`` tells a user to fill from a recent ancestor. Filling from
+    the reference is only the same thing because at every gap column the
+    homolog's own clade founder carries the reference residue -- a deletion is
+    a column the lineage lost, not one it changed. Asserted rather than
+    believed, and asserted against the founders rather than against a list of
+    columns, so a rebuilt projection that gapped a column the lineage really
+    did substitute would fail here instead of handing the model a background
+    the virus never had.
+    """
+    disagreeing = {"-": 0}
+    reference = founder_aa_sequence(dms_antigen.REFERENCE_CLADE, GENE)
+    for homolog in lib.dms_homologs():
+        query = dms_antigen.read_parents(_SPEC.parents)[homolog]
+        founder = founder_aa_sequence(lib.dms_dataset(homolog).clade, GENE)
+        dms_antigen.assert_ancestor_fill_agrees(query, reference, founder)
+        disagreeing["-"] += query.count("-")
+    assert disagreeing["-"] == 21, (
+        f"the four projections carry {disagreeing['-']} deletion columns "
+        f"between them, not 21, so this test is no longer checking the set "
+        f"of columns the fill touches"
+    )
+
+
+def test_the_ancestor_fill_check_catches_a_substituted_column():
+    """A founder that *differs* at a gap column is refused, not filled over."""
+    with pytest.raises(ValueError, match="no longer be filling from the ancestor"):
+        dms_antigen.assert_ancestor_fill_agrees("A-C", "AWC", "AYC")
+    # And agreement at the gap column passes, whatever the rest does.
+    dms_antigen.assert_ancestor_fill_agrees("A-C", "AWC", "QWZ")

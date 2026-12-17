@@ -485,9 +485,11 @@ class AntigenModel:
     and so has no digest here; what pins the code is the commit
     ``data/antigen/PROVENANCE.md`` records.
 
-    ``cutoff`` is the rung of the authors' time-cutoff grid the checkpoint was
-    trained at, carried so a score's manifest can name it rather than leaving
-    a reader to read it out of a filename.
+    ``cutoff`` is the date through which the checkpoint's training corpus was
+    drawn, carried so a score's manifest can name it rather than leaving a
+    reader to read it out of a directory name. It is a date string rather than
+    a number because that is what names the corpus upstream; the checkpoint's
+    own ``cutoff_years`` field is a stale default and does not say.
     """
 
     checkout: Path
@@ -495,7 +497,7 @@ class AntigenModel:
     checkpoint_md5: str
     parents: Path
     parents_md5: str
-    cutoff: float
+    cutoff: str
 
 
 def antigen_model() -> AntigenModel:
@@ -514,7 +516,7 @@ def antigen_model() -> AntigenModel:
         checkpoint_md5=str(block["checkpoint"]["md5"]),
         parents=root / block["parents"]["file"],
         parents_md5=str(block["parents"]["md5"]),
-        cutoff=float(block["cutoff"]),
+        cutoff=str(block["cutoff"]),
     )
 
 

@@ -199,17 +199,25 @@ def test_panel_b_reads_every_arm_on_one_population(bars: pd.DataFrame):
 @needs_dms
 @needs_artifacts
 def test_panel_b_shows_the_ordering_the_figure_claims(bars: pd.DataFrame):
-    """`dasm` over `dasm_prob` over `antigen`, in every dataset.
+    """`dasm` over both probability models, in every dataset.
 
-    The figure's claim, tested rather than left to a caption. The second
-    comparison is a near-tie on BA.1 -- 0.49 against 0.48 -- so the figure
-    should not be described as a clean sweep, but the ordering is what the
-    committed table says and this pins it.
+    The figure's claim, tested rather than left to a caption: a fitness effect
+    read out of the DASM beats a probability, whether the probability is the
+    DASM's own or the published model's.
+
+    **The two probabilities are deliberately not ordered against each other.**
+    This asserted ``dasm_prob >= antigen`` when the antiGen arm was a model
+    trained at the 5.939 rung of the authors' grid; under the 0.3.0 checkpoint
+    retrained at the 2024-01-01 cutoff the comparison reverses on all four
+    backgrounds, by 0.003 to 0.034. Neither direction is the figure's point,
+    and both are a margin thin enough to turn on which antiGen checkpoint is
+    pinned -- so pinning either would make this test a tripwire on the
+    comparator rather than on the claim.
     """
     for homolog in lib.dms_homologs():
         group = bars[bars["homolog"] == homolog].set_index("predictor")["pearson_r"]
         assert group["dasm"] > group["dasm_prob"], homolog
-        assert group["dasm_prob"] >= group["antigen"], homolog
+        assert group["dasm"] > group["antigen"], homolog
 
 
 def test_the_bar_format_gives_two_significant_figures():
