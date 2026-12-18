@@ -110,15 +110,14 @@ MINIMUM_SPEARMAN = 0.30
 
 _SPEC = lib.antigen_model()
 
-#: The corpus this checkpoint was trained on, derived from the configured
-#: cutoff so that repinning `config.yaml` repoints this check with it. Outside
-#: the repository and ~99 MB, so :func:`corpus_records` skips where it is
-#: unreadable and caches the read across the four homologs.
-TRAINING_CORPUS = (
-    _SPEC.checkout.parent
-    / f"v0.2.1-regen/rundir/output/sc2-{_SPEC.cutoff}"
-    / f"train/examples_{_SPEC.cutoff}_cur.txt"
-)
+#: The corpus this checkpoint was trained on, read from `config.yaml`'s
+#: `corpora` map so that repinning the cutoff repoints this check with it. The
+#: path is given rather than derived because the rungs do not share one layout:
+#: the regenerated grid and the 2026 rung sit under different run directories,
+#: and a derived path would silently miss and turn this check into a skip.
+#: Outside the repository and ~110 MB, so :func:`corpus_records` skips where it
+#: is unreadable and caches the read across the four homologs.
+TRAINING_CORPUS = lib.antigen_corpora()[_SPEC.cutoff]
 
 #: The house convention: on the host that builds the figure a skip is itself
 #: the failure, because every check below that reaches the model or the assays
@@ -459,14 +458,15 @@ def corpus_records():
 def test_each_scored_parent_is_in_antigens_training_corpus(
     homolog: str, filled_queries, corpus_records
 ):
-    """The reason this checkpoint's cutoff is 2024-01-01 and not another.
+    """The property the configured cutoff is chosen for.
 
     antiGen trains one model per time cutoff on the branches whose parent node
-    predates it, so an earlier cutoff would score a DMS parent the model never
-    saw. 2024-01-01 was chosen because every one of them occurs at that rung
-    and KP.3.1.1 occurs at no other. The sequence looked for is the filled
-    query :data:`EXPECTED_FILLED` pins, which is the string the model is
-    handed, so this cannot pass against a different one.
+    predates it, so a cutoff that predates a DMS parent would score a sequence
+    the model never saw. 2026-01-01 is the last of the grid's 24 rungs and
+    holds all four; the rungs that hold all four are recorded in
+    `data/antigen/PROVENANCE.md`. The sequence looked for is the filled query
+    :data:`EXPECTED_FILLED` pins, which is the string the model is handed, so
+    this cannot pass against a different one.
 
     **Occurrence and a live node, not a per-occurrence training label.** The
     corpus this replaced carried its own ``TRAINING`` / ``TESTING`` labels and

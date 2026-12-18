@@ -208,13 +208,21 @@ def test_panel_b_shows_the_ordering_the_figure_claims(bars: pd.DataFrame):
     **The two probabilities are deliberately not ordered against each other.**
     This asserted ``dasm_prob >= antigen`` when the antiGen arm was a model
     trained at the 5.939 rung of the authors' grid for about 4.5 epochs; under
-    the 0.3.0 checkpoint retrained at the 2024-01-01 cutoff on the authors' own
-    256-epoch recipe the comparison goes the other way on all four backgrounds
-    -- by 0.034, 0.040 and 0.034 on Delta, BA.1 and XBB.1.5, but by 0.005 on
-    KP.3.1.1, which is inside the spread across antiGen's own ensemble members.
-    Neither direction is the figure's point, and the margin is thin enough to
-    turn on which antiGen checkpoint is pinned, so asserting either would make
+    the 0.3.0 checkpoint retrained at the 2026-01-01 cutoff on the authors' own
+    256-epoch recipe antiGen leads on all four, by 0.040, 0.055, 0.037 and
+    0.052. But that ordering is Pearson's alone: under Spearman the same four
+    margins are +0.005, +0.015, -0.005 and -0.001, so the two arms change
+    places on half the backgrounds depending on which coefficient is read.
+    Neither direction is the figure's point, so asserting either would make
     this test a tripwire on the comparator rather than on the claim.
+
+    **What is left is thin on KP.3.1.1.** ``dasm`` leads ``antigen`` by 0.074,
+    0.077 and 0.053 on Delta, BA.1 and XBB.1.5 but by 0.016 on KP.3.1.1, which
+    is below the 0.019 spread across antiGen's own shipped ensemble members.
+    That is the live risk here: a further antiGen retrain, or an ensemble in
+    place of the single member, could cross it. It is still the right thing to
+    assert, because it is what the figure claims; a failure here is a finding
+    about the figure, not noise to be silenced.
     """
     for homolog in lib.dms_homologs():
         group = bars[bars["homolog"] == homolog].set_index("predictor")["pearson_r"]

@@ -36,7 +36,7 @@ import dms
 _PER_STRATUM = 6
 
 #: What the rows say each model's cutoff is. Only their presence is checked.
-_CUTOFFS = {rep.OURS: "2024-01-01", rep.PUBLISHED: "2023-01-01"}
+_CUTOFFS = {rep.OURS: "2026-01-01", rep.PUBLISHED: "2023-01-01"}
 
 
 def _scored(ours: list[float], published: list[float]) -> pd.DataFrame:

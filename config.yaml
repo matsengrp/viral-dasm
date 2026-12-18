@@ -377,10 +377,10 @@ dms:
 antigen:
     root: data/antigen
     checkout: /fh/fast/matsen_e/shared/specht-antigen/repo-0.3.0
-    cutoff: "2024-01-01"
+    cutoff: "2026-01-01"
     checkpoint:
-        file: fitness_simple_d128_n2_lr0.0001_20261215_171206_best.pt
-        md5: b4d1838dac065c9de4e6a7368936405b
+        file: fitness_simple_d128_n2_lr0.0001_20261217_161722_best.pt
+        md5: 1a282744f86f901b566cd1f8269c18ef
     parents:
         file: dms_parents.fasta
         md5: ed52ae34f4178f34e5acdb237d893cf4
@@ -389,13 +389,13 @@ antigen:
     # registry rather than given as a path, so the check scores the authors'
     # weights the way the authors expose them -- `sc2-2023-01-01` is their
     # ten-member cross-validation ensemble, combined by the published mean of
-    # log-probabilities rule. It sits a year earlier than ours and was trained
-    # on more data, so the check asks whether that matters, not whether the two
-    # are matched.
+    # log-probabilities rule. It sits three years earlier than ours and was
+    # trained on more data, so the check asks whether that matters, not whether
+    # the two are matched.
     #
     # `corpora` is read only for the in-corpus flag that table carries. The
     # authors release no training corpus, so each cutoff maps to OUR
-    # regeneration of it. For 2024-01-01 that is the very corpus the checkpoint
+    # regeneration of it. For 2026-01-01 that is the very corpus the checkpoint
     # above was trained on and the flag is exact; for 2023-01-01 it is a
     # stand-in built from open data, about half the size of the authors' GISAID
     # corpus, so `false` there means "absent from a corpus built that way at
@@ -405,7 +405,7 @@ antigen:
         cutoff: "2023-01-01"
     corpora:
         "2023-01-01": /fh/fast/matsen_e/shared/specht-antigen/v0.2.1-regen/rundir/output/sc2-2023-01-01/train/examples_2023-01-01_cur.txt
-        "2024-01-01": /fh/fast/matsen_e/shared/specht-antigen/v0.2.1-regen/rundir/output/sc2-2024-01-01/train/examples_2024-01-01_cur.txt
+        "2026-01-01": /fh/fast/matsen_e/shared/specht-antigen/v0.3.0/rundir-2026/output/sc2-2026-01-01/train/examples_2026-01-01_cur.txt
 
 # The split every reference run held out, and every model in the paper holds
 # out. Only the three numbers every arm shares live here; the resulting fold
