@@ -557,8 +557,7 @@ def antigen_corpora() -> dict[str, Path]:
     authors' unreleased training data, is set out in ``config.yaml``.
     """
     return {
-        str(cutoff): Path(path)
-        for cutoff, path in CONFIG["antigen"]["corpora"].items()
+        str(cutoff): Path(path) for cutoff, path in CONFIG["antigen"]["corpora"].items()
     }
 
 

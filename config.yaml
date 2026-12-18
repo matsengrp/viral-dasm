@@ -358,9 +358,9 @@ dms:
 #
 # `cutoff` is the date through which this checkpoint's training corpus was
 # drawn. antiGen trains one model per cutoff on the branches whose parent node
-# predates it, and this is the last of the published grid -- chosen because it
-# is the only cutoff whose corpus holds every DMS parent sequence, so every
-# cell the table reports is scored by a model that saw its background.
+# predates it, and this is the last of the published grid -- chosen for that,
+# and its corpus holds every DMS parent sequence, so every cell the table
+# reports is scored by a model that saw its background.
 # `data/antigen/PROVENANCE.md` records that evidence, rung by rung.
 #
 # `parents` is the WH1 projection of the construct each assay expressed, not
@@ -389,17 +389,18 @@ antigen:
     # registry rather than given as a path, so the check scores the authors'
     # weights the way the authors expose them -- `sc2-2023-01-01` is their
     # ten-member cross-validation ensemble, combined by the published mean of
-    # log-probabilities rule. It sits three years earlier than ours and was
-    # trained on more data, so the check asks whether that matters, not whether
-    # the two are matched.
+    # log-probabilities rule. It sits three years earlier than ours, on a
+    # corpus of 53,916 records against our 75,647, so the check asks whether
+    # that matters, not whether the two are matched.
     #
     # `corpora` is read only for the in-corpus flag that table carries. The
     # authors release no training corpus, so each cutoff maps to OUR
     # regeneration of it. For 2026-01-01 that is the very corpus the checkpoint
-    # above was trained on and the flag is exact; for 2023-01-01 it is a
-    # stand-in built from open data, about half the size of the authors' GISAID
-    # corpus, so `false` there means "absent from a corpus built that way at
-    # that date" and not "absent from the authors' training data".
+    # above was trained on and the flag is exact; for 2023-01-01 it is our own
+    # run of the authors' pipeline on the GISAID build their cutoffs.tsv names
+    # for that rung, which should be close to theirs but may subsample
+    # differently, so `false` there means "absent from a corpus built that way
+    # at that date" and not "absent from the authors' training data".
     published:
         name: sc2-2023-01-01
         cutoff: "2023-01-01"

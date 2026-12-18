@@ -252,6 +252,7 @@ def substitution_probabilities(checkout: Path, checkpoint: Path, query: str):
         restated so the conversion is checked against the checkpoint that was
         loaded.
     """
+
     def load():
         from antiGen.models.factory import load_model
 

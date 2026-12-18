@@ -5,12 +5,13 @@ authors release weights for one cutoff only and that cutoff's corpus does not
 hold every DMS parent sequence. This table is the check on that substitution:
 it scores **both** models on the same benchmark and asks whether they agree.
 
-**The two models are deliberately not matched.** The shipped model sits at an
-earlier cutoff and was trained on the authors' own GISAID corpus, about twice
-the size of the open-data corpus ours was trained on. That is the point. If a
-model with a year less data and a different corpus lands in the same place on
-this benchmark, then neither the extra year nor the corpus is what the
-benchmark is reading, and our substitute is a fair stand-in for theirs.
+**The two models are deliberately not matched.** The shipped model sits three
+years earlier on the same quarterly grid, at a cutoff whose corpus holds
+53,916 records against the 75,647 ours was trained on, and it is a ten-member
+ensemble where ours is one model. That is the point. If a model with three
+years less data and a different ensemble rule lands in the same place on this
+benchmark, then neither difference is what the benchmark is reading, and our
+substitute is a fair stand-in for theirs.
 Agreement is the result here; a matched pair would not have been evidence of
 anything.
 
@@ -127,6 +128,15 @@ def corpus_hits(path: Path, queries: dict[str, str]) -> set[str]:
     lines that cannot match before paying for a string comparison.
     """
     want = {sequence: homolog for homolog, sequence in queries.items()}
+    if len(want) != len(queries):
+        # Keyed by sequence, so two homologs sharing a filled parent would
+        # collapse and one would read as absent from every corpus. Not
+        # reachable with the four DMS parents, and loud here rather than a
+        # silent `false` in the column the manuscript cites.
+        raise ValueError(
+            f"{len(queries)} queries share only {len(want)} distinct "
+            f"sequences; the in-corpus flag cannot tell them apart"
+        )
     width = {len(sequence) for sequence in want}
     found: set[str] = set()
     with path.open() as handle:
