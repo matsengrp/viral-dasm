@@ -99,3 +99,18 @@ Each record is the **WH1 projection of the construct that assay expressed**, 1,2
 **Delta needs the same reconciliation, and the fill makes it matter more.** Its `E156G` with `del157/158` can be written `G--` at WH1 156–158, which is the frame the DMS site map uses, or `--G`, which is the training convention. Ungapped the protein is the same either way; **filled it is not**, because the two spellings put the gaps at different columns: `--G` fills to `EFG` and `G--` to `GFR`. So this is no longer a bookkeeping choice between two spellings of one sequence but a choice between two 1,273-residue contexts. The 2024-01-01 corpus settles it the same way the old dump did: the filled `--G` string occurs 26 times as a whole record and the filled `G--` string 0 times, and across the whole corpus the local context `SWMESEFGVYSS` that `--G` produces occurs 13,515 times against 6 for `GFR`'s. The DMS measures site 156 with wildtype `G` and has no rows at 157 or 158, and `load_dms` drops all eleven site-156 cells, so `cell_scores`'s `rows = sites - 1` never indexes one of these columns.
 
 #1962 also stores an `antigen_training_residue` counterfactual for XBB.1.5 — the same string with every column that departs from its nearest antiGen training example set to that example's residue. It differs at exactly one column, site 490 (`F` against `S`), and site 490 is dropped by `load_dms`'s founder-mismatch filter, so it cannot move a single measured cell. It is not carried here for that reason.
+
+## The shipped weights this checkpoint is checked against
+
+antiGen 0.3.0 does ship trained weights, which 0.2.1 did not: `antiGen/pretrained/sc2_2023-01-01/` holds `base.pt` and a `cv10/` directory of ten cross-validation members. Nothing from it is copied here, so this section records only what the reproduction check reaches for and why that is not what the figures score.
+
+| | |
+|---|---|
+| registry name | `sc2-2023-01-01`, the ten members combined by the published mean of log-probabilities (`antiGen/pretrained/__init__.py`, `MeanLogProbEnsemble`) |
+| in the checkout | `/fh/fast/matsen_e/shared/specht-antigen/repo-0.3.0/antiGen/pretrained/sc2_2023-01-01/` |
+| cutoff | 2023-01-01, the twelfth of the grid's 24 quarterly rungs (2020-04-01 … 2026-01-01) |
+| trained on | not released. The authors ship 2.3 MB of code and one example FASTA, and no corpus |
+
+**Why it is not the model the figures score.** Its cutoff holds neither the XBB.1.5 nor the KP.3.1.1 parent, so two of the four backgrounds would be scored by a model that never saw them. That is read, not assumed: searching each gap-filled parent as an exact 1,273-column string gives Delta and BA.1 present at 2023-01-01 and the other two absent there. The search is over *our* regeneration of that rung, since the authors release no corpus — a stand-in roughly half the size of their GISAID one, so for XBB.1.5, which was circulating by late 2022, absence here is weaker evidence than it is for KP.3.1.1, whose lineage did not yet exist.
+
+**What the check is for.** `rule antigen_reproduction` scores both models on the DMS benchmark and writes `results/panels/dms/antigen_reproduction.csv`. The two are deliberately unmatched — the shipped model has a year less data but was trained on a corpus about twice the size — so agreement between them is evidence that neither difference is what the benchmark reads, and therefore that training our own at a cutoff the authors publish no weights for did not change what the antiGen row reports. Both models go through `score_batch`, so they meet the same whole-map softmax, wild-type mask, `1e-8` clamp and renormalisation, and a difference between them is a difference of weights.

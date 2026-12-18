@@ -214,6 +214,29 @@ def assert_ancestor_fill_agrees(query: str, reference: str, founder: str) -> Non
         )
 
 
+def assert_pinned(spec) -> None:
+    """Fail unless the checkpoint and the parent FASTA are the pinned files.
+
+    The digest is a gate: both files are received rather than built, and a
+    changed one would move the antiGen row of the predictor table while the
+    pipeline kept running. Shared by the scoring entry point and the
+    reproduction check so the two cannot come to disagree about which
+    checkpoint "ours" means.
+    """
+    for label, path, pinned in (
+        ("checkpoint", spec.checkpoint, spec.checkpoint_md5),
+        ("parents", spec.parents, spec.parents_md5),
+    ):
+        found = lib.file_md5(path)
+        if found != pinned:
+            raise ValueError(
+                f"antigen.{label} at {path} has md5 {found}, but `config.yaml` "
+                f"pins {pinned}. The digest is a gate: a changed file moves "
+                f"the antiGen row of the predictor table and nothing else "
+                f"would notice."
+            )
+
+
 def substitution_probabilities(checkout: Path, checkpoint: Path, query: str):
     """antiGen's ``(L, E)`` probability map for one query, and its alphabet.
 
@@ -229,12 +252,52 @@ def substitution_probabilities(checkout: Path, checkpoint: Path, query: str):
         restated so the conversion is checked against the checkpoint that was
         loaded.
     """
+    def load():
+        from antiGen.models.factory import load_model
+
+        return load_model(str(checkpoint), device=DEVICE)[0]
+
+    return _probabilities(checkout, load, query)
+
+
+def published_probabilities(checkout: Path, name: str, query: str):
+    """The same map, from a model the antiGen package itself ships.
+
+    ``name`` is a key of ``antiGen.pretrained``'s registry rather than a path,
+    so the ensemble rule travels with it: ``sc2-2023-01-01`` loads ten members
+    and returns them combined by the authors' published mean of
+    log-probabilities, which naming the ten files by hand would not.
+
+    Scoring goes through :func:`_probabilities`, so the shipped model and ours
+    meet ``score_batch`` on the same terms -- the same whole-map softmax, the
+    same wild-type mask, the same ``1e-8`` clamp and the same renormalisation.
+    A comparison of the two is then a comparison of weights, which is what the
+    reproduction check is for.
+
+    Returns:
+        ``(probs, alphabet)``, as :func:`substitution_probabilities` does.
+    """
+
+    def load():
+        from antiGen import pretrained
+
+        return pretrained.load(name, device=DEVICE)[0]
+
+    return _probabilities(checkout, load, query)
+
+
+def _probabilities(checkout: Path, load, query: str):
+    """One query's ``(L, E)`` map, given something that returns a model.
+
+    The checkout goes on ``sys.path`` here and not in the callers' ``load``
+    closures, because it has to be there before the closure's own ``import``
+    runs.
+    """
     if str(checkout) not in sys.path:
         sys.path.insert(0, str(checkout))
     from antiGen.infer import score_batch
-    from antiGen.models.factory import load_model
 
-    model, _ = load_model(str(checkpoint), device=DEVICE)
+    model = load()
     model.eval()
     alphabet = model.config.alphabet.amino_acids
     if len(query) != model.config.seq_len:
@@ -295,19 +358,7 @@ def antigen_scores(homolog: str) -> tuple[pd.DataFrame, dms_models.Manifest, str
         digest declares, not the gapped projection the FASTA carries.
     """
     spec = antigen_model()
-    for label, path, pinned in (
-        ("checkpoint", spec.checkpoint, spec.checkpoint_md5),
-        ("parents", spec.parents, spec.parents_md5),
-    ):
-        found = lib.file_md5(path)
-        if found != pinned:
-            raise ValueError(
-                f"antigen.{label} at {path} has md5 {found}, but `config.yaml` "
-                f"pins {pinned}. The digest is a gate: a changed file moves "
-                f"the antiGen row of the predictor table and nothing else "
-                f"would notice."
-            )
-
+    assert_pinned(spec)
     parents = read_parents(spec.parents)
     try:
         query = parents[homolog]

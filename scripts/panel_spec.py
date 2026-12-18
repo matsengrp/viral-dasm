@@ -691,6 +691,12 @@ DMS_PREDICTORS: tuple[str, ...] = (
 #: something else.
 DMS_PREDICTOR_CORRELATIONS = "predictor_correlations"
 
+#: The reproduction check beside it: the same benchmark, scored by our trained
+#: antiGen checkpoint and by the model the antiGen package ships, with how far
+#: the two agree cell by cell. No figure reads it -- it is evidence for a
+#: sentence in *Methods*, which is why it is a table and not a panel.
+DMS_ANTIGEN_REPRODUCTION = "antigen_reproduction"
+
 
 # ---------------------------------------------------------------------------
 # `fig:dms_strata`

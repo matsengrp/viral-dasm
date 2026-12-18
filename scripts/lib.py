@@ -520,6 +520,48 @@ def antigen_model() -> AntigenModel:
     )
 
 
+@dataclass(frozen=True)
+class AntigenPublished:
+    """The shipped antiGen model the reproduction check scores alongside ours.
+
+    ``name`` is a key of the antiGen package's own ``antiGen.pretrained``
+    registry, not a path: the authors expose their weights through that
+    registry, and loading them through it is what makes the check a check of
+    *their* model rather than of our reading of their files. It also carries
+    the ensemble rule -- ``sc2-2023-01-01`` is ten members combined by the
+    published mean of log-probabilities -- which a bare path could not.
+
+    ``cutoff`` is the date through which its corpus was drawn, kept here for
+    the same reason :class:`AntigenModel` keeps one: so a row can name it.
+    There is no digest, because the file is not ours to pin; what pins it is
+    the antiGen commit ``data/antigen/PROVENANCE.md`` records.
+    """
+
+    name: str
+    cutoff: str
+
+
+def antigen_published() -> AntigenPublished:
+    """``config.yaml``'s ``antigen.published`` block."""
+    block = CONFIG["antigen"]["published"]
+    return AntigenPublished(name=str(block["name"]), cutoff=str(block["cutoff"]))
+
+
+def antigen_corpora() -> dict[str, Path]:
+    """``config.yaml``'s ``antigen.corpora``: cutoff date -> example corpus.
+
+    Read only by the reproduction check's in-corpus flag. These are absolute
+    paths outside the repository, as ``antigen.checkout`` is, and for the same
+    reason: a 99 MB text corpus is not content this repository carries. Which
+    corpus each date names, and how far the 2023-01-01 one stands in for the
+    authors' unreleased training data, is set out in ``config.yaml``.
+    """
+    return {
+        str(cutoff): Path(path)
+        for cutoff, path in CONFIG["antigen"]["corpora"].items()
+    }
+
+
 def cap_of(corpus_name: str) -> int:
     """The per-clade cap a thinned corpus's name records.
 
