@@ -21,6 +21,7 @@ import shutil
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -36,6 +37,8 @@ import altair as alt
 import matplotlib.figure
 import numpy as np
 import pandas as pd
+from scipy.stats import spearmanr
+
 # `clade_label` is also the name of a parameter of `shift_grid` below, which
 # shadows this inside that one function and nowhere else.
 from panels import PANEL_FORMATS, clade_label, figure_dir, tex_figure_dir
@@ -298,8 +301,10 @@ def break_legend_labels(
     return alt.Chart.from_dict(spec)
 
 
-def stat_label(row: pd.Series | None, n_plotted: int) -> str:
-    """``r`` and ``n`` for a panel's corner, read from the metrics frame.
+def stat_label(
+    row: pd.Series | None, n_plotted: int, *, metric: str = "pearson"
+) -> str:
+    """The coefficient and ``n`` for a panel's corner, read from the frame.
 
     Read rather than recomputed, so the picture and the CSV cannot drift. NaN
     prints as ``n/a``: r is genuinely undefined on fewer than three mutations or
@@ -311,9 +316,10 @@ def stat_label(row: pd.Series | None, n_plotted: int) -> str:
     """
     if row is None:
         return f"n={n_plotted:,}"
-    value = row["pearson_r"]
+    spec = CORRELATION_METRICS[metric]
+    value = row[spec.predictor_column]
     text = "n/a" if pd.isna(value) else f"{value:.2g}"
-    return f"r={text}\nn={int(row['n_mutations']):,}"
+    return f"{spec.symbol}={text}\nn={int(row['n_mutations']):,}"
 
 
 def _corner_label(stat: str, font_size: int = PANEL_FONT_SIZE) -> alt.Chart:
@@ -694,6 +700,58 @@ DMS_AXIS_TITLES: dict[str, list[str]] = {
 #: How `r` is printed in a scatter's corner.
 DMS_R_FORMAT = ".2f"
 
+
+class CorrelationMetric(NamedTuple):
+    """How one correlation is named, computed, and found in a metrics frame.
+
+    The two frames that carry these statistics name them differently --
+    ``dms.dms_correlations`` builds ``correlations_column`` and
+    ``scripts/dms_summary.py`` builds ``predictor_column`` -- so a chart that
+    reads one cannot be pointed at the other without saying which it wants.
+
+    ``of`` is the fallback: what a panel computes for itself when no
+    coefficient is handed to it. It has to agree with the column, or a
+    panel drawn without one would print a different statistic from its
+    neighbour and nothing would say so.
+    """
+
+    symbol: str
+    title: str
+    correlations_column: str
+    predictor_column: str
+    of: Callable[[Sequence[float], Sequence[float]], float]
+
+
+CORRELATION_METRICS = {
+    "pearson": CorrelationMetric(
+        "r",
+        "Pearson r",
+        "pearson",
+        "pearson_r",
+        lambda a, b: float(np.corrcoef(a, b)[0, 1]),
+    ),
+    "spearman": CorrelationMetric(
+        "\N{GREEK SMALL LETTER RHO}",
+        "Spearman \N{GREEK SMALL LETTER RHO}",
+        "spearman",
+        "spearman_rho",
+        lambda a, b: float(spearmanr(a, b).statistic),
+    ),
+}
+
+#: Which correlation the comparisons against an assay report. The
+#: measurements are strongly asymmetric -- a mutation can do little better than
+#: the parent sequence but much worse, so they bunch just below zero while the
+#: tail runs past -7 -- and a log probability is not on a commensurate scale
+#: with a functional score, so agreement in rank is the comparison that means
+#: something. The tree-internal figures keep Pearson, where both axes are
+#: log-scale estimates of one quantity and the slope beside `r` carries the
+#: compression a rank correlation cannot see. `fig:probabilities`' panel A is
+#: Pearson too: it draws two of the model's own outputs against each other,
+#: not either against the assay.
+DMS_METRIC = "spearman"
+DMS_METRIC_SPEC = CORRELATION_METRICS[DMS_METRIC]
+
 #: The bar axis's headroom above the tallest bar, so a value label or a tall
 #: bar does not touch the frame. Shared across both rows, so a bar in one is
 #: directly comparable to the bar above it in the other.
@@ -756,6 +814,7 @@ def dms_scatter(
     height: int = DMS_PANEL_HEIGHT,
     font_size: int = DMS_FONT_SIZE,
     r_format: str = DMS_R_FORMAT,
+    metric: str = "pearson",
     show_y_title: bool = True,
     show_y_labels: bool = True,
     point_color: str | None = None,
@@ -783,12 +842,9 @@ def dms_scatter(
     made the source notebook's first scatter emit 18 MB of Arrow.
     """
     drawn = frame.dropna(subset=[x, y])[[x, y, "mutation", "site"]]
+    spec = CORRELATION_METRICS[metric]
     if r is None:
-        r = (
-            float(np.corrcoef(drawn[x], drawn[y])[0, 1])
-            if len(drawn) > 1
-            else float("nan")
-        )
+        r = spec.of(drawn[x], drawn[y]) if len(drawn) > 1 else float("nan")
     xdom = list(x_domain) if x_domain is not None else dms_padded_domain(drawn[x])
     ydom = list(y_domain) if y_domain is not None else dms_padded_domain(drawn[y])
     axis = alt.Axis(
@@ -848,7 +904,7 @@ def dms_scatter(
     # domain across three panels, so a data-space position would drift with the
     # padding and could land on a point.
     label = (
-        alt.Chart(pd.DataFrame({"_label": [f"r = {r:{r_format}}"]}))
+        alt.Chart(pd.DataFrame({"_label": [f"{spec.symbol} = {r:{r_format}}"]}))
         .mark_text(align="left", baseline="top", fontSize=font_size, dx=7, dy=6)
         .encode(x=alt.value(0), y=alt.value(0), text="_label:N")
     )
@@ -864,12 +920,13 @@ def dms_scatter_row(
     x_domain: Sequence[float],
     y_domain: Sequence[float],
     coefficients: Mapping[str, float] | None = None,
+    metric: str = DMS_METRIC,
     heading: str | None = None,
     heading_color: str | None = None,
 ) -> alt.HConcatChart:
     """One row of panel A: three predictors against one homolog's assay.
 
-    ``coefficients`` is ``{column: pearson r}`` for this homolog and rung,
+    ``coefficients`` is ``{column: coefficient}`` for this homolog and rung,
     taken from the frame the bars and the CSVs are drawn from, so that the
     number in a panel's corner is the same object as the bar beside it rather
     than a second computation of it. Omitted, each panel computes its own.
@@ -907,6 +964,7 @@ def dms_scatter_row(
             show_y_title=index == 0,
             show_y_labels=index == 0,
             r=None if coefficients is None else coefficients[column],
+            metric=metric,
         )
         for index, (column, label) in enumerate(methods)
     ]
@@ -1019,6 +1077,7 @@ def dms_stratum_row(
     stratum_order: Sequence[str],
     x_domain: Sequence[float],
     stats: pd.DataFrame | None = None,
+    metric: str = DMS_METRIC,
     show_column_titles: bool = True,
     show_x_title: bool = True,
     width: int = DMS_PANEL_WIDTH,
@@ -1140,7 +1199,8 @@ def dms_stratum_row(
         ]
         # `n` is the cell's own count, not the layer's.
         labelled = alt.layer(
-            *layers, _corner_label(stat_label(row, len(cell_frame)), font_size)
+            *layers,
+            _corner_label(stat_label(row, len(cell_frame), metric=metric), font_size),
         )
         properties = {"width": width, "height": height}
         if show_column_titles:
@@ -1193,6 +1253,7 @@ def dms_bar_row(
     clades: dict[str, str],
     methods: Sequence[tuple[str, str]],
     y_domain: Sequence[float],
+    metric: str = DMS_METRIC,
     heading: str | None = None,
 ) -> alt.HConcatChart:
     """One row of panel B: the same coefficient, for every homolog.
@@ -1210,11 +1271,12 @@ def dms_bar_row(
     the same reason: a reader comparing three methods across four datasets
     should not have to measure against an axis, and the differences that
     carry the argument here are small -- Delta's DASM and per-clade bars
-    differ by 0.03, which is where eye-matching fails. The axis stays, since
+    differ by 0.02, which is where eye-matching fails. The axis stays, since
     it is what makes a bar in one group comparable to the bar beside it in
     another; the numbers are what make a pair readable without it.
     """
     colour = DMS_ROW_COLORS[min_count]
+    spec = CORRELATION_METRICS[metric]
     order = [label for _column, label in methods]
     rows = correlations[correlations["min_count"] == min_count]
 
@@ -1223,7 +1285,7 @@ def dms_bar_row(
         # Formatted here rather than by a Vega `format`, so the number drawn
         # over a bar is produced by the same expression as the one in the
         # scatter's corner and the two cannot drift apart.
-        one["_value"] = [f"{r:{DMS_R_FORMAT}}" for r in one["pearson"]]
+        one["_value"] = [f"{r:{DMS_R_FORMAT}}" for r in one[spec.correlations_column]]
         header = _dms_bar_group_header(
             f"{homolog} ({clades[homolog]})", int(one["n"].iloc[0])
         )
@@ -1235,11 +1297,11 @@ def dms_bar_row(
                 axis=alt.Axis(labelAngle=-90, labelFontSize=DMS_FONT_SIZE),
             ),
             y=alt.Y(
-                "pearson:Q",
+                f"{spec.correlations_column}:Q",
                 # Axis on the leftmost panel only, as in the scatter row,
                 # so the columns sit a character apart instead of a whole
                 # axis apart. The heading's `dx` compensates.
-                title="Pearson r" if first else None,
+                title=spec.title if first else None,
                 scale=alt.Scale(domain=list(y_domain)),
                 axis=alt.Axis(
                     titleFontSize=DMS_FONT_SIZE,
@@ -1253,7 +1315,9 @@ def dms_bar_row(
             tooltip=[
                 alt.Tooltip("homolog:N", title="homolog"),
                 alt.Tooltip("method:N", title="method"),
-                alt.Tooltip("pearson:Q", title="Pearson r", format=".2f"),
+                alt.Tooltip(
+                    f"{spec.correlations_column}:Q", title=spec.title, format=".2f"
+                ),
                 alt.Tooltip("n:Q", title="n", format=","),
             ],
         )
@@ -4273,13 +4337,14 @@ def dms_correlation_bars(
     homologs: Sequence[str],
     arms: Sequence[str],
     bar_height: int,
+    metric: str = DMS_METRIC,
 ) -> alt.Chart:
     """Panel B: each arm's agreement with the assay, per dataset.
 
     Grouped by homolog, three bars a group, every bar carrying its value to
     two significant figures. A reader comparing three arms across three
     datasets should not have to measure against an axis -- and one pair here
-    differs by 0.011, which is exactly where eye-matching fails.
+    differs by 0.001, which is exactly where eye-matching fails.
 
     **Anchored at zero, with one domain across all three groups.** Bars encode
     length, so a nonzero baseline misstates every ratio; and a shared domain is
@@ -4288,13 +4353,14 @@ def dms_correlation_bars(
     the groups sit a character apart rather than a whole axis apart.
 
     Args:
-        frame: Rows of ``(homolog, predictor, pearson_r, n_mutations)``.
+        frame: Rows of ``(homolog, predictor, <metric column>, n_mutations)``.
         homologs: Group order, left to right.
         arms: Bar order within a group.
         bar_height: Measured so the panel comes out level with panel A; see
             `notebooks/probabilities.py`.
     """
-    headroom = float(frame["pearson_r"].max()) * DMS_BAR_HEADROOM
+    spec = CORRELATION_METRICS[metric]
+    headroom = float(frame[spec.predictor_column].max()) * DMS_BAR_HEADROOM
     top = (
         math.ceil(headroom / PROBABILITIES_BAR_TICK_STEP) * PROBABILITIES_BAR_TICK_STEP
     )
@@ -4304,7 +4370,9 @@ def dms_correlation_bars(
     def group(homolog: str, first: bool) -> alt.Chart:
         one = frame[frame["homolog"] == homolog].copy()
         one["_arm"] = [PROBABILITIES_ARM_LABELS[a] for a in one["predictor"]]
-        one["_value"] = [f"{r:{PROBABILITIES_BAR_FORMAT}}" for r in one["pearson_r"]]
+        one["_value"] = [
+            f"{r:{PROBABILITIES_BAR_FORMAT}}" for r in one[spec.predictor_column]
+        ]
         header = _dms_bar_group_header(homolog, int(one["n_mutations"].iloc[0]))
         base = alt.Chart(one).encode(
             x=alt.X(
@@ -4314,8 +4382,8 @@ def dms_correlation_bars(
                 axis=alt.Axis(labelAngle=-90, labelFontSize=DMS_FONT_SIZE),
             ),
             y=alt.Y(
-                "pearson_r:Q",
-                title="Pearson r" if first else None,
+                f"{spec.predictor_column}:Q",
+                title=spec.title if first else None,
                 scale=alt.Scale(domain=[0.0, top]),
                 # **Laid out on every group, drawn on the first.** Setting
                 # `labels=False` on the others removes the label boxes from
@@ -4340,7 +4408,9 @@ def dms_correlation_bars(
             tooltip=[
                 alt.Tooltip("homolog:N", title="homolog"),
                 alt.Tooltip("_arm:N", title="arm"),
-                alt.Tooltip("pearson_r:Q", title="Pearson r", format=".4f"),
+                alt.Tooltip(
+                    f"{spec.predictor_column}:Q", title=spec.title, format=".4f"
+                ),
                 alt.Tooltip("n_mutations:Q", title="n", format=","),
             ],
         )

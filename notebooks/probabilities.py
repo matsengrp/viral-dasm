@@ -233,7 +233,15 @@ def _(SELECTION, bars, charts, lib, panel_spec, panels):
         selection=SELECTION,
     )
     panels.write_panel_csv(
-        bars[["homolog", "predictor", "stratum", "pearson_r", "n_mutations"]],
+        bars[
+            [
+                "homolog",
+                "predictor",
+                "stratum",
+                charts.DMS_METRIC_SPEC.predictor_column,
+                "n_mutations",
+            ]
+        ],
         _stem_b,
         selection=SELECTION,
         spec=None,

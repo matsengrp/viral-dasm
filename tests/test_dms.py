@@ -613,11 +613,13 @@ def test_the_two_rows_are_drawn_on_one_pair_of_axes():
 
 
 def test_the_corner_coefficient_is_the_one_the_bars_report():
-    """The `r` in a scatter is read from the correlations frame, not recomputed.
+    """The coefficient in a scatter is read from the frame, not recomputed.
 
-    The frame here correlates at 1.0, so a panel that recomputed its own
-    number would print `r = 1.00` and disagree with the bar beside it and the
-    CSV beneath it, which both come from `dms_correlations`.
+    The frame here correlates at 1.0 under either metric, so a panel that
+    recomputed its own number would print 1.00 and disagree with the bar
+    beside it and the CSV beneath it, which both come from
+    `dms_correlations`. The symbol comes from the metric spec, so the label
+    is pinned to whichever coefficient the figure reports.
     """
     frame = _synthetic_frame()
     spec = panel_charts.dms_scatter_row(
@@ -639,7 +641,8 @@ def test_the_corner_coefficient_is_the_one_the_bars_report():
         for datum in datasets.get(layer["data"]["name"], [])
         if "_label" in datum
     ]
-    assert labels == ["r = 0.42"] * len(dms.METHODS)
+    symbol = panel_charts.DMS_METRIC_SPEC.symbol
+    assert labels == [f"{symbol} = 0.42"] * len(dms.METHODS)
 
 
 def test_a_padded_domain_covers_its_data_and_survives_a_constant_column():
@@ -739,7 +742,7 @@ def test_the_laid_out_bar_row_carries_no_heading_of_its_own():
             "homolog": ["KP.3.1.1"] * len(dms.METHODS),
             "min_count": [panel_spec.DMS_FIGURE_MIN_COUNT] * len(dms.METHODS),
             "method": [label for _column, label in dms.METHODS],
-            "pearson": [0.6, 0.4, 0.5],
+            panel_charts.DMS_METRIC_SPEC.correlations_column: [0.6, 0.4, 0.5],
             "n": [100, 100, 100],
         }
     )
@@ -770,18 +773,21 @@ def test_every_bar_carries_its_coefficient():
     """Panel B prints each `r` over its bar, at the scatter's own precision.
 
     The differences this row has to show are small -- Delta's DASM and
-    per-clade bars differ by 0.03 -- so the bars are read as numbers and not
+    per-clade bars differ by 0.02 -- so the bars are read as numbers and not
     only as lengths. Formatting them in Python rather than with a Vega
     `format` is what keeps them the same string as the scatter's corner
     label: `DMS_R_FORMAT` is the one place either is set.
     """
-    pearson = [0.6812, 0.4304, 0.6476]
+    # KP.3.1.1's own values, in `dms.METHODS` order, so the strings this
+    # pins are the ones the figure prints rather than three arbitrary
+    # numbers that happen to round to two decimals.
+    coefficients = [0.4092, 0.5575, 0.6054]
     correlations = pd.DataFrame(
         {
             "homolog": ["KP.3.1.1"] * len(dms.METHODS),
             "min_count": [panel_spec.DMS_FIGURE_MIN_COUNT] * len(dms.METHODS),
             "method": [label for _column, label in dms.METHODS],
-            "pearson": pearson,
+            panel_charts.DMS_METRIC_SPEC.correlations_column: coefficients,
             "n": [4289] * len(dms.METHODS),
         }
     )
@@ -807,5 +813,5 @@ def test_every_bar_carries_its_coefficient():
     # Both layers share the group's one frame, so Altair hoists it onto the
     # layered spec rather than onto either mark.
     drawn = [datum["_value"] for datum in spec["datasets"][plot["data"]["name"]]]
-    assert drawn == [f"{r:{panel_charts.DMS_R_FORMAT}}" for r in pearson]
-    assert drawn == ["0.68", "0.43", "0.65"]
+    assert drawn == [f"{r:{panel_charts.DMS_R_FORMAT}}" for r in coefficients]
+    assert drawn == ["0.41", "0.56", "0.61"]
