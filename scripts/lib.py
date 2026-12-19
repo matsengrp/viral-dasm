@@ -485,9 +485,11 @@ class AntigenModel:
     and so has no digest here; what pins the code is the commit
     ``data/antigen/PROVENANCE.md`` records.
 
-    ``cutoff`` is the rung of the authors' time-cutoff grid the checkpoint was
-    trained at, carried so a score's manifest can name it rather than leaving
-    a reader to read it out of a filename.
+    ``cutoff`` is the date through which the checkpoint's training corpus was
+    drawn, carried so a score's manifest can name it rather than leaving a
+    reader to read it out of a directory name. It is a date string rather than
+    a number because that is what names the corpus upstream; the checkpoint's
+    own ``cutoff_years`` field is a stale default and does not say.
     """
 
     checkout: Path
@@ -495,7 +497,7 @@ class AntigenModel:
     checkpoint_md5: str
     parents: Path
     parents_md5: str
-    cutoff: float
+    cutoff: str
 
 
 def antigen_model() -> AntigenModel:
@@ -514,8 +516,49 @@ def antigen_model() -> AntigenModel:
         checkpoint_md5=str(block["checkpoint"]["md5"]),
         parents=root / block["parents"]["file"],
         parents_md5=str(block["parents"]["md5"]),
-        cutoff=float(block["cutoff"]),
+        cutoff=str(block["cutoff"]),
     )
+
+
+@dataclass(frozen=True)
+class AntigenPublished:
+    """The shipped antiGen model the reproduction check scores alongside ours.
+
+    ``name`` is a key of the antiGen package's own ``antiGen.pretrained``
+    registry, not a path: the authors expose their weights through that
+    registry, and loading them through it is what makes the check a check of
+    *their* model rather than of our reading of their files. It also carries
+    the ensemble rule -- ``sc2-2023-01-01`` is ten members combined by the
+    published mean of log-probabilities -- which a bare path could not.
+
+    ``cutoff`` is the date through which its corpus was drawn, kept here for
+    the same reason :class:`AntigenModel` keeps one: so a row can name it.
+    There is no digest, because the file is not ours to pin; what pins it is
+    the antiGen commit ``data/antigen/PROVENANCE.md`` records.
+    """
+
+    name: str
+    cutoff: str
+
+
+def antigen_published() -> AntigenPublished:
+    """``config.yaml``'s ``antigen.published`` block."""
+    block = CONFIG["antigen"]["published"]
+    return AntigenPublished(name=str(block["name"]), cutoff=str(block["cutoff"]))
+
+
+def antigen_corpora() -> dict[str, Path]:
+    """``config.yaml``'s ``antigen.corpora``: cutoff date -> example corpus.
+
+    Read only by the reproduction check's in-corpus flag. These are absolute
+    paths outside the repository, as ``antigen.checkout`` is, and for the same
+    reason: a 99 MB text corpus is not content this repository carries. Which
+    corpus each date names, and how far the 2023-01-01 one stands in for the
+    authors' unreleased training data, is set out in ``config.yaml``.
+    """
+    return {
+        str(cutoff): Path(path) for cutoff, path in CONFIG["antigen"]["corpora"].items()
+    }
 
 
 def cap_of(corpus_name: str) -> int:

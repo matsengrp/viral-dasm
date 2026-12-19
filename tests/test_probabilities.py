@@ -199,17 +199,37 @@ def test_panel_b_reads_every_arm_on_one_population(bars: pd.DataFrame):
 @needs_dms
 @needs_artifacts
 def test_panel_b_shows_the_ordering_the_figure_claims(bars: pd.DataFrame):
-    """`dasm` over `dasm_prob` over `antigen`, in every dataset.
+    """`dasm` over both probability models, in every dataset.
 
-    The figure's claim, tested rather than left to a caption. The second
-    comparison is a near-tie on BA.1 -- 0.49 against 0.48 -- so the figure
-    should not be described as a clean sweep, but the ordering is what the
-    committed table says and this pins it.
+    The figure's claim, tested rather than left to a caption: a fitness effect
+    read out of the DASM beats a probability, whether the probability is the
+    DASM's own or the published model's.
+
+    **The two probabilities are deliberately not ordered against each other.**
+    This asserted ``dasm_prob >= antigen`` when the antiGen arm was a model
+    trained at the 5.939 rung of the authors' grid for about 4.5 epochs. The
+    0.3.0 checkpoint retrained at the 2026-01-01 cutoff reversed that under
+    Pearson, by 0.040, 0.055, 0.037 and 0.052 -- but the figure reports
+    Spearman, where the same four margins are +0.005, +0.015, -0.005 and
+    -0.001 and the two arms change places on half the backgrounds. They order
+    the mutations about equally well and differ mainly in how their values are
+    spaced, which is the point `fig:probabilities` makes about the two
+    parameterizations; pinning a direction would make this test a tripwire on
+    the comparator rather than on the claim.
+
+    **The margin this does assert is comfortable.** ``dasm`` leads ``antigen``
+    by 0.094, 0.091, 0.097 and 0.066 across the four backgrounds. Under
+    Pearson the last of those is 0.016, below the 0.019 spread across
+    antiGen's own shipped ensemble members and thin enough that a further
+    retrain could cross it; the rank correlation is not close to that edge. A
+    failure here is still a finding about the figure, not noise to silence.
     """
     for homolog in lib.dms_homologs():
-        group = bars[bars["homolog"] == homolog].set_index("predictor")["pearson_r"]
+        group = bars[bars["homolog"] == homolog].set_index("predictor")[
+            charts.DMS_METRIC_SPEC.predictor_column
+        ]
         assert group["dasm"] > group["dasm_prob"], homolog
-        assert group["dasm_prob"] >= group["antigen"], homolog
+        assert group["dasm"] > group["antigen"], homolog
 
 
 def test_the_bar_format_gives_two_significant_figures():
@@ -232,8 +252,9 @@ def test_every_drawn_correlation_is_in_the_two_figure_range(bars: pd.DataFrame):
     The upper bound is strict and below 1: `.2f` renders 0.996 as "1.00",
     which is three significant figures and reads as a perfect correlation.
     """
-    assert (bars["pearson_r"] >= 0.1).all()
-    assert (bars["pearson_r"] < 0.995).all()
+    drawn = bars[charts.DMS_METRIC_SPEC.predictor_column]
+    assert (drawn >= 0.1).all()
+    assert (drawn < 0.995).all()
 
 
 def test_the_two_axis_domains_are_equal_in_width():
@@ -347,7 +368,7 @@ def _toy_bars() -> pd.DataFrame:
                     "homolog": homolog,
                     "predictor": predictor,
                     "stratum": "single_nt",
-                    "pearson_r": base - 0.05 * offset,
+                    charts.DMS_METRIC_SPEC.predictor_column: base - 0.05 * offset,
                     "n_mutations": 4000,
                 }
             )

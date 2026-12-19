@@ -148,7 +148,7 @@ each study's own filtering, are applied in `scripts/dms_published.py` where
 they can be read and tested.
 
 `data/antigen/` holds the same arrangement for the published model the
-comparison scores against: the antiGen checkpoint and the three sequences it is
+comparison scores against: the antiGen checkpoint and the four sequences it is
 fed, pinned by md5 in `config.yaml`'s `antigen` block and documented in
 `data/antigen/PROVENANCE.md`. The antiGen source tree is **not** carried — it
 is reached through `antigen.checkout`, a path outside this repository — because
@@ -413,11 +413,13 @@ BLOSUM62 asks how much of a deep mutational scan a general substitution matrix
 already explains. The leaf frequency reconstructs every one of a clade's tree
 leaves from its own root-to-tip mutation path, tallies residues per site, and
 scores a substitution by the log ratio of its residue's leaf count to the clade
-founder's at that site. antiGen is a published transformer, scored at the last
-rung of its authors' own time-cutoff grid — the only rung whose training split
-contains every DMS parent sequence, so every cell is scored by a model that saw
-its background. It is fed the WH1 projection of the construct each assay
-expressed rather than the clade founder the other two score against; the two
+founder's at that site. antiGen is a published transformer, scored by a 0.3.0
+model retrained through the 2026-01-01 cutoff, the last of the authors' grid —
+whose training corpus holds every DMS parent sequence, so every cell is scored
+by a model that saw its background. It is fed the WH1 projection of the
+construct each assay expressed rather than the clade founder the other two
+score against, with its deletion columns filled from the Wuhan-Hu-1 reference
+because the model's alphabet has no column for a gap; the two backgrounds
 differ only at columns `load_dms` has already dropped, and
 `data/antigen/PROVENANCE.md` records why.
 

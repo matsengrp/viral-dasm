@@ -46,6 +46,7 @@ import re
 # pyarrow into a dry run to learn five file names.
 from panel_spec import (
     ARM,
+    DMS_ANTIGEN_REPRODUCTION,
     DMS_BOX_IN,
     DMS_FIGURE_STEM,
     DMS_PANELS,
@@ -930,6 +931,66 @@ rule dms_predictor_summary:
         # occurrences. Converting this one by analogy would break it.
         "python {input.script}"
         " --scores {input.scores}"
+        " --output {output.table}"
+        " > {log} 2>&1"
+
+
+rule antigen_reproduction:
+    """Our trained antiGen checkpoint against the model antiGen itself ships.
+
+    The evidence for *Methods*' claim that training our own model, at a cutoff
+    the authors publish no weights for, did not change what the antiGen row
+    reports. It scores both models on this figure's benchmark and records how
+    far they agree, cell by cell.
+
+    **Claims no GPU**, and pins the device, for `rule dms_antigen_scores`'
+    reason. It loads eleven small models rather than one -- ours plus the
+    shipped ensemble's ten members -- which is a few seconds of CPU each.
+
+    Declares the checkpoint and the query FASTA, as that rule does and for the
+    same reason: both reach the script through `config.yaml` and no import walk
+    would see them. It declares **neither** the antiGen source tree nor the
+    example corpora the in-corpus flag is read from. Both are absolute paths
+    outside this repository, not content-tracked here; what pins the first is
+    the commit `data/antigen/PROVENANCE.md` records, and the second is read
+    only for a boolean whose provenance `config.yaml` sets out. Declaring a
+    99 MB file this repository does not own would make the DAG depend on a
+    filesystem rather than on the repository.
+    """
+    input:
+        script="scripts/antigen_reproduction.py",
+        antigen="scripts/dms_antigen.py",
+        models="scripts/dms_models.py",
+        censor="scripts/dms_censor.py",
+        panels="scripts/panels.py",
+        dms="scripts/dms.py",
+        published="scripts/dms_published.py",
+        spec="scripts/panel_spec.py",
+        founder_reader="scripts/founders.py",
+        lib="scripts/lib.py",
+        config="config.yaml",
+        analysis_eval="dasm2/analysis/viral_fitness_eval.py",
+        scov2_rates="dasm2/neutral/scov2_rates.py",
+        constants="dasm2/sequence/constants.py",
+        conversion="dasm2/sequence/conversion.py",
+        parquet_backend="dasm2/data/parquet_backend.py",
+        dasm2_init="dasm2/__init__.py",
+        dms_csv=dms_files,
+        clade_founders=clade_founder_fastas,
+        censored=str(mat_pcp_path("censored_mutations_file")),
+        clades=str(mat_pcp_path("censored_clades_file")),
+        masked=str(mat_pcp_path("masked_nt_sites_file")),
+        reference=str(mat_pcp_path("reference_sequence_file")),
+        checkpoint=str(antigen_model().checkpoint),
+        parents=str(antigen_model().parents),
+    output:
+        table=str(panel_csv_path(DMS_SELECTION, DMS_ANTIGEN_REPRODUCTION)),
+    log:
+        f"{ARTIFACT_ROOT}/logs/antigen_reproduction.log",
+    resources:
+        mem_mb=PANEL_MEM_MB,
+    shell:
+        "python {input.script}"
         " --output {output.table}"
         " > {log} 2>&1"
 

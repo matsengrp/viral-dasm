@@ -356,30 +356,57 @@ dms:
 # taking; a reader without this path gets an error naming it rather than a
 # wrong number.
 #
-# `cutoff` identifies which rung of the authors' own time-cutoff grid the
-# checkpoint is from. The grid trains one model per cutoff on the branches
-# whose parent node predates it, and this is its last rung -- chosen because
-# it is the only one whose training split contains every DMS parent sequence,
-# so every cell the table reports is scored by a model that saw its
-# background. `data/antigen/PROVENANCE.md` records that evidence.
+# `cutoff` is the date through which this checkpoint's training corpus was
+# drawn. antiGen trains one model per cutoff on the branches whose parent node
+# predates it, and this is the last of the published grid -- chosen for that,
+# and its corpus holds every DMS parent sequence, so every cell the table
+# reports is scored by a model that saw its background.
+# `data/antigen/PROVENANCE.md` records that evidence, rung by rung.
 #
-# `parents` is what the model is fed: the WH1 projection of the construct each
-# assay expressed, not the clade founder the other predictors score against.
-# The two differ at 3 / 8 / 6 / 11 columns (Delta / BA.1 / XBB.1.5 /
-# KP.3.1.1) and `scripts/dms.py` has already dropped every one of them, so the
-# choice moves no measured cell -- it moves only the 1,273-residue context the
-# transformer conditions on, and the construct is both the sequence the assay
-# measured and the one antiGen saw.
+# `parents` is the WH1 projection of the construct each assay expressed, not
+# the clade founder the other predictors score against. It is not what the
+# model is fed: this checkpoint's alphabet has no column for a gap, so
+# `scripts/dms_antigen.py` fills each projection's deletion columns from the
+# Wuhan-Hu-1 reference first, and the filled string is what the manifest
+# declares. After the fill the two backgrounds differ at 1 / 2 / 2 / 2 columns
+# (Delta / BA.1 / XBB.1.5 / KP.3.1.1), all of which `scripts/dms.py` has
+# already dropped, so the choice moves no measured cell -- it moves only the
+# 1,273-residue context the transformer conditions on. What keeps the
+# construct is no longer the deletions but the corpus: the filled projection
+# occurs in it verbatim and the clade founder does not.
 antigen:
     root: data/antigen
-    checkout: /fh/fast/matsen_e/shared/specht-antigen/repo
-    cutoff: 5.93893
+    checkout: /fh/fast/matsen_e/shared/specht-antigen/repo-0.3.0
+    cutoff: "2026-01-01"
     checkpoint:
-        file: fitness_simple_d128_n2_lr0.0001_20261112_104225.pt
-        md5: cd560fda4bd0e151a60d21238ab0514b
+        file: fitness_simple_d128_n2_lr0.0001_20261217_161722_best.pt
+        md5: 1a282744f86f901b566cd1f8269c18ef
     parents:
         file: dms_parents.fasta
         md5: ed52ae34f4178f34e5acdb237d893cf4
+    # What `rule antigen_reproduction` sets the checkpoint above against: a
+    # model the antiGen package ships, named for its own `antiGen.pretrained`
+    # registry rather than given as a path, so the check scores the authors'
+    # weights the way the authors expose them -- `sc2-2023-01-01` is their
+    # ten-member cross-validation ensemble, combined by the published mean of
+    # log-probabilities rule. It sits three years earlier than ours, on a
+    # corpus of 53,916 records against our 75,647, so the check asks whether
+    # that matters, not whether the two are matched.
+    #
+    # `corpora` is read only for the in-corpus flag that table carries. The
+    # authors release no training corpus, so each cutoff maps to OUR
+    # regeneration of it. For 2026-01-01 that is the very corpus the checkpoint
+    # above was trained on and the flag is exact; for 2023-01-01 it is our own
+    # run of the authors' pipeline on the GISAID build their cutoffs.tsv names
+    # for that rung, which should be close to theirs but may subsample
+    # differently, so `false` there means "absent from a corpus built that way
+    # at that date" and not "absent from the authors' training data".
+    published:
+        name: sc2-2023-01-01
+        cutoff: "2023-01-01"
+    corpora:
+        "2023-01-01": /fh/fast/matsen_e/shared/specht-antigen/v0.2.1-regen/rundir/output/sc2-2023-01-01/train/examples_2023-01-01_cur.txt
+        "2026-01-01": /fh/fast/matsen_e/shared/specht-antigen/v0.3.0/rundir-2026/output/sc2-2026-01-01/train/examples_2026-01-01_cur.txt
 
 # The split every reference run held out, and every model in the paper holds
 # out. Only the three numbers every arm shares live here; the resulting fold

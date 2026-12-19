@@ -144,6 +144,7 @@ ENTRY_POINTS = {
     "probabilities_panels": "notebooks/probabilities.py",
     "compose_probabilities": "notebooks/probabilities_figure.py",
     "dms_predictor_summary": "scripts/dms_summary.py",
+    "antigen_reproduction": "scripts/antigen_reproduction.py",
     # `fig:within_clade_shifts`' producers. These run scripts rather than
     # notebooks, like the producers above the panel block.
     "clade_backgrounds": "scripts/backgrounds.py",

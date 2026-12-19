@@ -170,7 +170,9 @@ def _(CLADES, SELECTION, charts, correlations, dms, frames, panel_spec, panels):
             (correlations["homolog"] == SCATTER_HOMOLOG)
             & (correlations["min_count"] == _min_count)
         ]
-        _coefficients = dict(zip(_rows["column"], _rows["pearson"]))
+        _coefficients = dict(
+            zip(_rows["column"], _rows[charts.DMS_METRIC_SPEC.correlations_column])
+        )
         # The rung the figure lays out heads itself with the homolog, in
         # black; the other keeps the count floor in its row colour, which is
         # what a panel read on its own needs. `panel_spec.DMS_FIGURE_ROWS`
@@ -249,7 +251,11 @@ def _(mo):
 
 @app.cell
 def _(CLADES, HOMOLOGS, SELECTION, charts, correlations, dms, panel_spec, panels):
-    BAR_DOMAIN = [0.0, float(correlations["pearson"].max()) * charts.DMS_BAR_HEADROOM]
+    BAR_DOMAIN = [
+        0.0,
+        float(correlations[charts.DMS_METRIC_SPEC.correlations_column].max())
+        * charts.DMS_BAR_HEADROOM,
+    ]
 
     bar_panels = []
     for _stem, _min_count in zip(panel_spec.DMS_BAR_PANELS, dms.MIN_COUNTS):
